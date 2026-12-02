@@ -14,7 +14,8 @@ export function GladiatorControls({ days, horizon, mode, language, onDays, onHor
       <label className="field"><span>{t('Evaluation period', language)}</span>
         <select value={days} onChange={event => onDays(Number(event.target.value) as GladiatorWindow)}>
           {GLADIATOR_WINDOWS.map(value => <option key={value} value={value}>
-            {t('Past {days} completed days', language).replace('{days}', String(value))}
+            {value === 1 ? t('Past 24 hours', language)
+              : t('Past {days} completed days', language).replace('{days}', String(value))}
           </option>)}
         </select></label>
       <label className="field"><span>{t('Forecast lead time', language)}</span>
@@ -30,5 +31,7 @@ export function GladiatorControls({ days, horizon, mode, language, onDays, onHor
       </div>
     </div>
     <p className="gladiator-help">{t('These filters rank the current forecast lines using past predictions. They do not change the forecast period above.', language)}</p>
+    {days === 1 && <p className="gladiator-help">
+      {t('Uses the last completed UTC day (00:00–00:00 UTC).', language)}</p>}
   </section>;
 }

@@ -1,7 +1,7 @@
 import type { GladiatorHorizon, GladiatorMetric, GladiatorResponse, GladiatorWindow } from '@benchmark/domain';
 
 export const GLADIATOR_HORIZONS: readonly GladiatorHorizon[] = [24, 48, 120, 240, 336];
-export const GLADIATOR_WINDOWS: readonly GladiatorWindow[] = [7, 15, 30];
+export const GLADIATOR_WINDOWS: readonly GladiatorWindow[] = [1, 7, 15, 30];
 export const GLADIATOR_DEFAULT_HORIZON: GladiatorHorizon = 24;
 export const GLADIATOR_DEFAULT_WINDOW: GladiatorWindow = 7;
 const PANEL_VISIBILITY_KEY = 'benchmark.forecast.gladiatorPanelVisible';

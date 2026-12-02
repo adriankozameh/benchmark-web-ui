@@ -55,9 +55,36 @@ test('public API provider names match measured winners and top-three rankings di
 
 test('selectors expose only the agreed horizons/windows and supported metrics', () => {
   assert.deepEqual(GLADIATOR_HORIZONS, [24, 48, 120, 240, 336]);
-  assert.deepEqual(GLADIATOR_WINDOWS, [7, 15, 30]);
+  assert.deepEqual(GLADIATOR_WINDOWS, [1, 7, 15, 30]);
   assert.equal(isGladiatorMetric('WIND_DIRECTION'), true);
   assert.equal(isGladiatorMetric('PRECIPITATION_CHANCE'), false);
+});
+
+test('one-day controls show the 24-hour label and explain completed UTC boundaries', () => {
+  for (const language of ['en', 'es']) {
+    const html = renderToStaticMarkup(createElement(Controls, { days: 1, horizon: 24, mode: 'all', language,
+      onDays() {}, onHorizon() {}, onMode() {} }));
+    assert.match(html, /<option value="1" selected="">/);
+    assert.match(html, language === 'en' ? /Past 24 hours/ : /Últimas 24 horas/);
+    assert.match(html, /00:00–00:00 UTC/);
+    assert.doesNotMatch(html, /Rolling|rolling|Past 48 hours/);
+  }
+});
+
+test('one-day API requests use the existing days parameter independently of forecast lead', async () => {
+  const previous = globalThis.fetch;
+  let captured;
+  globalThis.fetch = async url => { captured = url; return new Response(JSON.stringify(response({ days: 1 }))); };
+  try {
+    const api = new BenchmarkApi('https://example.test', async () => 'access-token');
+    await api.getGladiator('org', 'station', 'TEMPERATURE', 48, 1);
+    const url = new URL(captured);
+    assert.equal(url.searchParams.get('days'), '1');
+    assert.equal(url.searchParams.get('hoursFrom0Time'), '48');
+    assert.equal(url.searchParams.has('evaluationHours'), false);
+    assert.equal(matchesGladiatorSelection(response({ days: 1 }), 'org', 'station', 'rev1', 'TEMPERATURE', 24, 1), true);
+    assert.equal(matchesGladiatorSelection(response(), 'org', 'station', 'rev1', 'TEMPERATURE', 24, 1), false);
+  } finally { globalThis.fetch = previous; }
 });
 
 test('measured winner is independent per metric and respects current availability', () => {

@@ -2,7 +2,7 @@ export type GladiatorMetric = 'TEMPERATURE' | 'RELATIVE_HUMIDITY' | 'WIND_SPEED'
   | 'WIND_DIRECTION' | 'PRECIPITATION_QUANTITY' | 'PRESSURE' | 'SOLAR_RADIATION'
   | 'UV_INDEX' | 'EVAPOTRANSPIRATION';
 export type GladiatorHorizon = 24 | 48 | 120 | 240 | 336;
-export type GladiatorWindow = 7 | 15 | 30;
+export type GladiatorWindow = 1 | 7 | 15 | 30;
 export type GladiatorStatus = 'PENDING' | 'NO_DATA' | 'INSUFFICIENT_DATA' | 'INSUFFICIENT_EVENTS'
   | 'INCOMPARABLE' | 'SINGLE_PROVIDER' | 'PARTIAL' | 'READY';
 

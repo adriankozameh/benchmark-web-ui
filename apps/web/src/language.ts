@@ -15,6 +15,8 @@ const spanish: Record<string, string> = {
   "Gladiator Ring": "Gladiator Ring",
   "Compare model performance against past observations for this station.": "Compara el rendimiento de los modelos con las observaciones pasadas de esta estación.",
   "Evaluation period": "Período de evaluación",
+  'Past 24 hours': 'Últimas 24 horas',
+  'Uses the last completed UTC day (00:00–00:00 UTC).': 'Usa el último día UTC completo (00:00–00:00 UTC).',
   "Past {days} completed days": "Últimos {days} días completos",
   "Forecast lead time": "Anticipación del pronóstico",
   "Models shown per metric": "Modelos mostrados por métrica",
