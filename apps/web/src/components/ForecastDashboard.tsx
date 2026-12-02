@@ -37,7 +37,7 @@ const DAILY_TITLES: Record<DailyRule, string> = {
 
 const HOUR_MS = 60 * 60 * 1000;
 
-const COLORS = ['#e44d47', '#2479ab', '#8061bd', '#319978', '#db9031', '#637897', '#a54683', '#6e8335'];
+const COLORS = ['#e44d47', '#2479ab', '#8061bd', '#319978', '#db9031', '#637897', '#a54683', '#6e8335', '#583000', '#e8c0d8', '#004030', '#20d8f8'];
 const FIRST_METRICS = [
   'TEMPERATURE', 'RELATIVE_HUMIDITY', 'PRECIPITATION_QUANTITY',
   'PRECIPITATION_CHANCE', 'WIND_SPEED', 'WIND_GUST', 'WIND_DIRECTION',
