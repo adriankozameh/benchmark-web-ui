@@ -2,6 +2,7 @@ import { CurrentConditionsBar } from './CurrentConditionsBar';
 import { ChartInfo } from './ChartInfo';
 import { GladiatorControls } from './GladiatorControls';
 import { GladiatorMetricSummary } from './GladiatorMetricSummary';
+import { GladiatorProviderLegend } from './GladiatorProviderLegend';
 import { chartProviders, highlightedProvider, GLADIATOR_DEFAULT_HORIZON, GLADIATOR_DEFAULT_WINDOW,
   readGladiatorPanelVisibility, saveGladiatorPanelVisibility, type GladiatorDisplay } from './gladiator';
 import { forecastBarSlots, isPlottableForecastValue, usesForecastBars } from './forecastBars';
@@ -128,6 +129,10 @@ export function ForecastDashboard({
   const gladiatorPanelId = useId();
   const activeGladiatorHorizon = gladiatorVisible ? gladiatorHorizon : GLADIATOR_DEFAULT_HORIZON;
   const activeGladiatorDays = gladiatorVisible ? gladiatorDays : GLADIATOR_DEFAULT_WINDOW;
+  function selectGladiatorDisplay(mode: GladiatorDisplay) {
+    setGladiatorDisplay(mode);
+    setHiddenProviders([]);
+  }
   function toggleGladiator() {
     const visible = !gladiatorVisible;
     if (!visible) {
@@ -310,7 +315,7 @@ export function ForecastDashboard({
       <div id={gladiatorPanelId} hidden={!gladiatorVisible}>
         <GladiatorControls days={gladiatorDays} horizon={gladiatorHorizon} mode={gladiatorDisplay}
           language={language} onDays={setGladiatorDays} onHorizon={setGladiatorHorizon}
-          onMode={setGladiatorDisplay} />
+          onMode={selectGladiatorDisplay} />
       </div>
 
       {error && <div className="alert error"><CircleAlert size={18} /><div><strong>{t('Forecast unavailable', language)}</strong><span>{error}</span></div></div>}
@@ -341,18 +346,25 @@ export function ForecastDashboard({
           <div className="forecast-chart-grid">
             {metrics.map((metric) => {
               const rule = dailyRule(metric);
-              const available = providers.filter(provider => points.some(point => point.provider === provider && isPlottableForecastValue(metric, point.values[metric])));
+              const metricPoints = daily ? daily.max : displayPoints;
+              const available = providers.filter(provider => metricPoints.some(point => point.provider === provider && isPlottableForecastValue(metric, point.values[metric])));
               const state = accuracy[metric as keyof typeof accuracy];
               const shown = chartProviders(available, hiddenProviders, gladiatorDisplay, state?.data);
               const preferred = highlightedProvider(state?.data, available, metric);
               return <MetricChart key={`${effectiveAggregation}-${metric}`} metric={metric}
-                points={daily ? daily.max : displayPoints}
+                points={metricPoints}
                 secondaryPoints={daily && rule === 'range' ? daily.min : undefined}
                 title={daily ? `${metricLabel(metric, language)} · ${t(DAILY_TITLES[rule], language)}` : undefined}
                 units={displayUnits} language={language}
                 providers={shown} colors={colors} timeZone={timeZone}
                 highlightedProvider={preferred && shown.includes(preferred) ? preferred : undefined}
                 barCadenceMs={daily ? 24 * HOUR_MS : HOUR_MS}
+                summary={<>
+                  <GladiatorMetricSummary metric={metric} state={state} availableProviders={available}
+                    mode={gladiatorDisplay} showAccuracy={false} units={displayUnits} language={language}
+                    timeZone={timeZone} daily={effectiveAggregation === 'daily'} />
+                  <GladiatorProviderLegend available={available} shown={shown} colors={colors} language={language} />
+                </>}
                 annotation={<>
                   <GladiatorMetricSummary metric={metric} state={state} availableProviders={available}
                     mode={gladiatorDisplay} showAccuracy units={displayUnits} language={language}
@@ -381,7 +393,7 @@ const RIGHT = 14;
 const TOP = 16;
 const BOTTOM = 47;
 
-export function MetricChart({ metric, points, secondaryPoints, providers, colors, timeZone, windowStart, windowEnd, units, language, chartKind = 'forecast', title, maxGapMs, highlightedProvider, annotation, barCadenceMs = HOUR_MS }: {
+export function MetricChart({ metric, points, secondaryPoints, providers, colors, timeZone, windowStart, windowEnd, units, language, chartKind = 'forecast', title, maxGapMs, highlightedProvider, annotation, summary, barCadenceMs = HOUR_MS }: {
   metric: string;
   points: ChartPoint[];
   secondaryPoints?: ChartPoint[];
@@ -392,6 +404,7 @@ export function MetricChart({ metric, points, secondaryPoints, providers, colors
   maxGapMs?: number;
   highlightedProvider?: string;
   annotation?: ReactNode;
+  summary?: ReactNode;
   barCadenceMs?: number;
   providers: string[];
   colors: Record<string, string>;
@@ -562,6 +575,7 @@ export function MetricChart({ metric, points, secondaryPoints, providers, colors
               </span>)}</div>
             </>}
           </div>
+          {summary && <div className="forecast-chart-summary">{summary}</div>}
     </section>
   );
 }

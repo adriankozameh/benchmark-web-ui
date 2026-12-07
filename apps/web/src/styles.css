@@ -937,6 +937,12 @@ button { color: inherit; }
 .gladiator-display button + button { border-left: 1px solid #b7c6d4; }
 .gladiator-display button[aria-pressed="true"] { background: #193c59; color: white; }
 .gladiator-metric-summary { margin: 10px 0; }
+.forecast-chart-summary { border-top: 1px solid #e1e7ec; padding-top: 4px; }
+.forecast-metric-providers { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 4px 0 8px; font-size: 11px; }
+.forecast-metric-providers > span { display: inline-flex; align-items: center; gap: 5px; }
+.forecast-metric-providers i { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #98a3ae; }
+.forecast-metric-providers .muted-provider { color: #798591; opacity: .55; }
+.forecast-metric-providers .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .gladiator-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .gladiator-best, .gladiator-status { display: inline-flex; align-items: center; padding: 4px 7px; border-radius: 6px; font-size: 11px; line-height: 1.5; }
 .gladiator-best.measured { color: #116044; background: #e4f3eb; font-weight: 700; }
