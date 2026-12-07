@@ -13,6 +13,7 @@ const files = [
   'src/components/ChartInfo.tsx',
   'src/components/GladiatorControls.tsx',
   'src/components/GladiatorMetricSummary.tsx',
+  'src/components/GladiatorProviderLegend.tsx',
   'src/components/CurrentConditionsBar.tsx',
   'src/components/NoaaImportStatus.tsx',
   'src/components/ForecastProductsDashboard.tsx',

@@ -18,6 +18,16 @@ export function isGladiatorMetric(metric: string): metric is GladiatorMetric {
 
 export type ForecastPreference = { provider?: string; basis: 'STATISTICS' | 'DEFAULT' | 'NONE' };
 
+/** Preserve the backend result independently of the current chart's forecast availability. */
+export function gladiatorPreference(data: GladiatorResponse | null | undefined): ForecastPreference {
+  const provider = data?.bestForecastProvider;
+  if (provider && data.bestForecastBasis === 'STATISTICS' && data.statisticsAvailable
+    && data.winnerProvider === provider) return { provider, basis: 'STATISTICS' };
+  if (provider && data.bestForecastBasis === 'DEFAULT' && !data.statisticsAvailable)
+    return { provider, basis: 'DEFAULT' };
+  return { basis: 'NONE' };
+}
+
 /** A display preference never creates a measured winner, score, or top-three ranking. */
 export function forecastPreference(data: GladiatorResponse | null | undefined, available: readonly string[], metric?: string): ForecastPreference {
   const none: ForecastPreference = { basis: 'NONE' };
@@ -27,15 +37,8 @@ export function forecastPreference(data: GladiatorResponse | null | undefined, a
   };
   // These metrics are known to have no Gladiator evaluator, rather than a failed request.
   if (!data) return metric && !isGladiatorMetric(metric) ? defaultChoice() : none;
-  const provider = data?.bestForecastProvider;
-  if (data.bestForecastBasis === 'STATISTICS' && data.statisticsAvailable && data.winnerProvider === provider) {
-    return provider && available.includes(provider) ? { provider, basis: 'STATISTICS' } : none;
-  }
-  if (data.bestForecastBasis === 'DEFAULT' && !data.statisticsAvailable) {
-    return defaultChoice();
-  }
-  if (!data.winnerProvider && ['INSUFFICIENT_DATA', 'INSUFFICIENT_EVENTS'].includes(data.status)) return defaultChoice();
-  return none;
+  const preference = gladiatorPreference(data);
+  return preference.provider && available.includes(preference.provider) ? preference : none;
 }
 
 export function highlightedProvider(data: GladiatorResponse | null | undefined, available: readonly string[], metric?: string): string | undefined {
@@ -55,7 +58,7 @@ export function saveGladiatorPanelVisibility(visible: boolean): void {
 export function chartProviders(available: readonly string[], hidden: readonly string[], mode: GladiatorDisplay,
   data?: GladiatorResponse | null): string[] {
   // Empty rankings do not blank the chart or manufacture a top three from defaults.
-  const selected = mode === 'top3' && data?.topProviders.length ? data.topProviders.slice(0, 3) : available;
+  const selected = mode === 'top3' && data?.topProviders.length ? [...new Set(data.topProviders)].slice(0, 3) : available;
   return [...new Set(selected)].filter(provider => available.includes(provider) && !hidden.includes(provider));
 }
 

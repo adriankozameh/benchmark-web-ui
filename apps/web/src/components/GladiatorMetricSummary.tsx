@@ -1,7 +1,7 @@
 import type { DisplayUnits, GladiatorDefinition, GladiatorModelScore, GladiatorResponse, GladiatorStatus, UserLanguage } from '@benchmark/domain';
 import { displayMetricError, metricUnit } from '../forecastUnits';
 import { errorMessage, locale, t } from '../language';
-import { forecastPreference, isGladiatorMetric, type GladiatorDisplay, type GladiatorMetricState } from './gladiator';
+import { forecastPreference, gladiatorPreference, isGladiatorMetric, type GladiatorDisplay, type GladiatorMetricState } from './gladiator';
 import { providerLabel } from './forecastProviders';
 
 const STATUS_LABELS: Record<GladiatorStatus, string> = {
@@ -25,8 +25,8 @@ export function GladiatorMetricSummary({ metric, state, availableProviders, mode
     {t('Accuracy could not be loaded. Forecasts remain available.', language)} <span>{errorMessage(state.error, language)}</span>
   </p>;
   const data = state?.data;
-  if (!data) return <p className="gladiator-note" role="status">{t('Loading model accuracy…', language)}</p>;
-  const preference = forecastPreference(data, availableProviders, metric);
+  if (state?.loading || !data) return <p className="gladiator-note" role="status">{t('Loading model accuracy…', language)}</p>;
+  const preference = gladiatorPreference(data);
   const preferred = preference.provider;
   const measured = preference.basis === 'STATISTICS';
   const defaulted = preference.basis === 'DEFAULT';
@@ -40,11 +40,13 @@ export function GladiatorMetricSummary({ metric, state, availableProviders, mode
       <span className="gladiator-status">{t(STATUS_LABELS[data.status] ?? 'Accuracy unavailable', language)}</span>
     </div>
     {defaulted && <p className="gladiator-note">{t('Default selection until enough data is available; not a measured winner.', language)}</p>}
-    {data.bestForecastBasis === 'STATISTICS' && data.bestForecastProvider && !availableProviders.includes(data.bestForecastProvider) && <p className="gladiator-note">
+    {preferred && !availableProviders.includes(preferred) && <p className="gladiator-note">
       {t('The preferred model has no forecast for this metric in the current view.', language)}</p>}
     {mode === 'top3' && <p className="gladiator-note">{hasTop
       ? t('Showing up to {count} evaluated models, subject to forecast availability and provider visibility.', language).replace('{count}', String(Math.min(3, data.topProviders.length)))
       : t('Top 3 is not available yet. Showing the selected providers.', language)}</p>}
+    {mode === 'top3' && hasTop && !data.topProviders.slice(0, 3).some(provider => availableProviders.includes(provider)) &&
+      <p className="gladiator-note">{t('None of the top models has a forecast in the current view.', language)}</p>}
     {showAccuracy && <AccuracyDetails data={data} metric={metric} units={units} language={language} timeZone={timeZone} daily={daily} />}
   </div>;
 }
@@ -74,6 +76,7 @@ function AccuracyDetails({ data, metric, units, language, timeZone, daily }: {
       {' · '}{t('Window coverage', language)}: {percent(data.windowCoveragePercent)}</p>
     <p className="gladiator-note">{sourceLabel}{source.kind === 'HARDWARE' && <> · {t('Missing hardware readings are skipped.', language)}</>}
       {' · '}{t('Last calculated', language)}: {localTime}</p>
+    <p className="gladiator-note">{t('Compared models', language)}: {data.comparisonProviders.map(providerLabel).join(', ') || '—'}</p>
     {daily && <p className="gladiator-note">{t('Rankings evaluate hourly forecasts, including in this daily view.', language)}</p>}
     <p className="gladiator-note">{t('Ranked by mean absolute error (MAE); lower is better.', language)}
       {' '}{t('Errors and tolerance use {unit}.', language).replace('{unit}', unit)}

@@ -101,24 +101,24 @@ test('no-statistics defaults prefer IBM and use NOAA only when IBM is absent', (
   assert.equal(highlightedProvider(response({ ...empty, bestForecastProvider: null, bestForecastBasis: 'NONE' }), models), undefined);
 });
 
-test('a backend NOAA default cannot override available IBM forecasts or create a measured winner', () => {
+test('the backend default is respected even when Benchmark also has forecasts', () => {
   const data = response({ statisticsAvailable: false, bestForecastBasis: 'DEFAULT',
     bestForecastProvider: 'NOAA_GFS', winnerProvider: null, status: 'PENDING', topProviders: [], rankings: [] });
-  assert.equal(highlightedProvider(data, models), 'Benchmark');
+  assert.equal(highlightedProvider(data, models), 'NOAA_GFS');
   assert.equal(highlightedProvider(data, ['NOAA_GFS']), 'NOAA_GFS');
   assert.equal(highlightedProvider(data, ['WCS_ECMWF']), undefined);
   const html = summary(data, { showAccuracy: true });
-  assert.match(html, /Default · Benchmark/);
-  assert.doesNotMatch(html, /Default · NOAA GFS|Best performing/);
+  assert.match(html, /Default · NOAA GFS/);
+  assert.doesNotMatch(html, /Default · Benchmark|Best performing/);
   assert.equal(data.bestForecastProvider, 'NOAA_GFS');
   assert.equal(data.winnerProvider, null);
 });
 
-test('insufficient-data responses use a display default without manufacturing a winner', () => {
+test('insufficient-data responses retain the backend NONE preference', () => {
   for (const status of ['INSUFFICIENT_DATA', 'INSUFFICIENT_EVENTS']) {
     const data = response({ status, bestForecastProvider: null, bestForecastBasis: 'NONE', winnerProvider: null });
-    assert.equal(highlightedProvider(data, models), 'Benchmark');
-    assert.equal(highlightedProvider(data, ['NOAA_GFS']), 'NOAA_GFS');
+    assert.equal(highlightedProvider(data, models), undefined);
+    assert.equal(highlightedProvider(data, ['NOAA_GFS']), undefined);
     assert.equal(data.winnerProvider, null);
     assert.equal(data.bestForecastBasis, 'NONE');
   }
@@ -132,9 +132,22 @@ test('unevaluated metrics have a display default; failed requests for scored met
   assert.equal(highlightedProvider(null, models, 'TEMPERATURE'), undefined);
 });
 
-test('a no-statistics backend default outside the visible forecast window uses the available IBM/NOAA alternative', () => {
+test('a backend default outside the visible forecast window is not replaced', () => {
   assert.equal(highlightedProvider(response({ statisticsAvailable: false, bestForecastBasis: 'DEFAULT',
-    bestForecastProvider: 'Benchmark', winnerProvider: null, status: 'PENDING' }), ['NOAA_GFS']), 'NOAA_GFS');
+    bestForecastProvider: 'Benchmark', winnerProvider: null, status: 'PENDING' }), ['NOAA_GFS']), undefined);
+});
+
+test('Open-Meteo defaults and measured winners are not replaced by legacy models', () => {
+  const available = [...models, 'ECMWF_IFS_025', 'DWD_ICON', 'NOAA_GFS_COMBINED', 'NOAA_HRRR'];
+  for (const provider of available.slice(models.length)) {
+    const measured = response({ bestForecastProvider: provider, winnerProvider: provider, topProviders: [provider] });
+    assert.equal(highlightedProvider(measured, available), provider);
+    assert.match(summary(measured, { availableProviders: available }), /Best performing/);
+    const defaulted = response({ status: 'NO_DATA', statisticsAvailable: false, bestForecastBasis: 'DEFAULT',
+      bestForecastProvider: provider, winnerProvider: null, topProviders: [], rankings: [] });
+    assert.equal(highlightedProvider(defaulted, available), provider);
+    assert.doesNotMatch(summary(defaulted, { availableProviders: available }), /Default · Benchmark|Default · NOAA GFS<|Best performing/);
+  }
 });
 
 test('top three is per metric, capped, and preserves manual visibility without replacing a hidden rank', () => {
@@ -248,13 +261,14 @@ test('forecast API forwards cancellation so obsolete weather requests can be sto
   } finally { globalThis.fetch = previous; }
 });
 
-let server, Summary, Controls, ChartInfo;
+let server, Summary, Controls, ChartInfo, ProviderLegend;
 before(async () => {
   server = await createServer({ root, configFile: false, plugins: [react()], server: { middlewareMode: true },
     optimizeDeps: { noDiscovery: true, include: [] } });
   Summary = (await server.ssrLoadModule('/src/components/GladiatorMetricSummary.tsx')).GladiatorMetricSummary;
   Controls = (await server.ssrLoadModule('/src/components/GladiatorControls.tsx')).GladiatorControls;
   ChartInfo = (await server.ssrLoadModule('/src/components/ChartInfo.tsx')).ChartInfo;
+  ProviderLegend = (await server.ssrLoadModule('/src/components/GladiatorProviderLegend.tsx')).GladiatorProviderLegend;
 });
 after(async () => { await server?.close(); });
 
@@ -301,19 +315,55 @@ test('a single provider with samples receives no winner badge and ties are discl
   assert.match(summary(response({ tiedForBest: true })), /Tied for best/);
 });
 
-test('insufficient statistics label the display default without changing accuracy details', () => {
+test('insufficient statistics show their status and accuracy without inferring a default', () => {
   const html = summary(response({ status: 'INSUFFICIENT_DATA', winnerProvider: null, bestForecastProvider: null,
     bestForecastBasis: 'NONE', rankings: [{ ...score('Benchmark'), rank: null, eligible: false }] }), { showAccuracy: true });
-  assert.match(html, /Default · Benchmark/);
-  assert.match(html, /not a measured winner/);
+  assert.match(html, /Insufficient samples/);
   assert.match(html, /<td>1<\/td>/);
-  assert.doesNotMatch(html, /Best performing/);
+  assert.doesNotMatch(html, /Best performing|Default ·/);
 });
 
 test('a measured winner without current forecast points is explained, not replaced by a default', () => {
   const html = summary(response(), { availableProviders: ['Benchmark'] });
+  assert.match(html, /Best performing · NOAA GFS/);
   assert.match(html, /preferred model has no forecast/);
   assert.doesNotMatch(html, /Default · Benchmark/);
+});
+
+test('loading hides an earlier result and defaults missing from the current chart stay explicit', () => {
+  assert.doesNotMatch(summary(response(), { state: { data: response(), loading: true, error: null } }), /Best performing/);
+  const data = response({ status: 'PENDING', statisticsAvailable: false, bestForecastBasis: 'DEFAULT',
+    bestForecastProvider: 'ECMWF_IFS_025', winnerProvider: null, topProviders: [], rankings: [] });
+  const html = summary(data);
+  assert.match(html, /Default · ECMWF IFS 025/);
+  assert.match(html, /preferred model has no forecast/);
+  assert.doesNotMatch(html, /Default · Benchmark|Best performing/);
+});
+
+test('a top three without current forecasts is explained without substituting other models', () => {
+  const data = response({ topProviders: ['DWD_ICON', 'ECMWF_IFS_025'] });
+  assert.deepEqual(chartProviders(models, [], 'top3', data), []);
+  assert.match(summary(data, { mode: 'top3' }), /None of the top models has a forecast/);
+});
+
+test('per-metric legends keep excluded providers visible and mark their actual chart visibility', () => {
+  const html = renderToStaticMarkup(createElement(ProviderLegend, {
+    available: models, shown: ['NOAA_GFS', 'WCS_ECMWF'], colors: {}, language: 'en',
+  }));
+  assert.match(html, /data-provider="Benchmark" data-visible="false" class="muted-provider"/);
+  assert.match(html, /data-provider="NOAA_GFS" data-visible="true"/);
+  assert.match(html, /data-provider="WCS_ECMWF" data-visible="true"/);
+  assert.match(html, /data-provider="WCS_GEFS" data-visible="false" class="muted-provider"/);
+  assert.match(html, /Models shown per metric/);
+  const spanish = renderToStaticMarkup(createElement(ProviderLegend, {
+    available: ['NOAA_GFS'], shown: [], colors: {}, language: 'es',
+  }));
+  assert.match(spanish, /Oculto en este gráfico/);
+});
+
+test('accuracy identifies the actual comparison panel independently of available chart models', () => {
+  const html = summary(response({ comparisonProviders: ['DWD_ICON', 'ECMWF_IFS_025'] }), { showAccuracy: true });
+  assert.match(html, /Compared models: DWD ICON, ECMWF IFS 025/);
 });
 
 test('errors never render a default or old winner, and unsupported metrics retain forecast visibility', () => {
