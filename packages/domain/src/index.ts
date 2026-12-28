@@ -407,3 +407,6 @@ export type CurrentConditions = {
 export type { GladiatorMetric, GladiatorHorizon, GladiatorWindow, GladiatorStatus,
   GladiatorDiagnostic, GladiatorRainEvents, GladiatorModelScore, GladiatorDefinition,
   GladiatorResponse } from './gladiator';
+
+export type { DiseaseModelMetadata, DiseaseModelOptions, DiseaseSettings, DiseaseSampleState,
+  DiseaseSample, DiseaseEvent, DiseaseModelResult, StationDiseaseResponse } from './diseases';

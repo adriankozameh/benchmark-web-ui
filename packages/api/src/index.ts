@@ -24,6 +24,9 @@ import type {
   ForecastProduct,
   ForecastProductSources,
   FarmcastSettings,
+  DiseaseModelMetadata,
+  DiseaseSettings,
+  StationDiseaseResponse,
   ProviderConnectionResult,
   ObservationBackfillResponse,
   NoaaObservationStatus,
@@ -309,6 +312,40 @@ export class BenchmarkApi {
 
   getCurrentConditions(organizationId: string, stationId: string, signal?: AbortSignal): Promise<CurrentConditions> {
     return this.request(`/api/v1/organizations/${organizationId}/stations/${stationId}/current-conditions`, { signal });
+  }
+
+  getStationDiseaseModels(organizationId: string, stationId: string, signal?: AbortSignal): Promise<DiseaseModelMetadata[]> {
+    return this.request(`${this.diseasePath(organizationId, stationId)}/models`, { signal });
+  }
+
+  getStationDiseaseSettings(organizationId: string, stationId: string, signal?: AbortSignal): Promise<DiseaseSettings> {
+    return this.request(`${this.diseasePath(organizationId, stationId)}/settings`, { signal });
+  }
+
+  saveStationDiseaseSettings(organizationId: string, stationId: string, settings: DiseaseSettings,
+    signal?: AbortSignal): Promise<DiseaseSettings> {
+    return this.request(`${this.diseasePath(organizationId, stationId)}/settings`, {
+      method: 'PUT', body: settings, signal,
+    });
+  }
+
+  async getStationDiseases(organizationId: string, stationId: string, options: {
+    days?: number; historyDays?: number; includeSeries?: boolean; signal?: AbortSignal;
+  } = {}): Promise<StationDiseaseResponse> {
+    const { days = 7, historyDays = 30, includeSeries = false, signal } = options;
+    if (!Number.isInteger(days) || days < 1 || days > 15 || !Number.isInteger(historyDays) || historyDays < 7 || historyDays > 366) {
+      throw new Error('Choose 1–15 forecast days and 7–366 history days.');
+    }
+    const query = new URLSearchParams({ days: String(days), historyDays: String(historyDays), includeSeries: String(includeSeries) });
+    const result = await this.request<StationDiseaseResponse>(`${this.diseasePath(organizationId, stationId)}?${query}`, { signal });
+    if (result.organizationId !== organizationId || result.stationId !== stationId) {
+      throw new Error('The disease response does not match the selected station.');
+    }
+    return result;
+  }
+
+  private diseasePath(organizationId: string, stationId: string): string {
+    return `/api/v1/organizations/${encodeURIComponent(organizationId)}/stations/${encodeURIComponent(stationId)}/diseases`;
   }
 
   getForecastProducts(organizationId: string, stationId: string, days: number,

@@ -11,6 +11,7 @@ import { SuccessCheck } from './motion/SuccessCheck';
 import { RollingNumber } from './motion/RollingNumber';
 import { StationPicker, useSiteStations, type SiteFilterProps } from './StationPicker';
 import { StationMap } from './StationMap';
+import { StationDiseasePanel } from './StationDiseasePanel';
 
 export type ProductKind = 'burncast' | 'farmcast' | 'safecast';
 const METRICS: Record<ProductKind, Array<[string, string, boolean?]>> = {
@@ -141,6 +142,9 @@ export function ForecastProductsDashboard({ api, organizationId, stations, kind,
     {!selected && <p>{t('Create a station to view forecasts.', language)}</p>}
     {loading && <p role="status">{t('Loading forecasts…', language)}</p>}
     {error && <div className="alert error" role="alert">{error}</div>}
+    {kind === 'farmcast' && selected && <StationDiseasePanel key={`diseases:${organizationId}/${selected.id}`}
+      api={api} organizationId={organizationId} station={selected} days={forecastDays} refreshKey={revision}
+      canManage={canManage} units={units} language={language} onUnauthorized={onUnauthorized} />}
     {data && <>
       {data.forecast.count === 0 && <p role="status">{t('No forecast data available for this period.', language)}</p>}
       {kind === 'farmcast' && <p className="product-note">{t('GDD uses a 10°C base. Chilling hours decrease during warm weather. Water balance is precipitation minus evapotranspiration.', language)}</p>}
