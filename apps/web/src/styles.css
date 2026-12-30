@@ -824,7 +824,7 @@ button { color: inherit; }
 .product-risk-strip button { border:0; cursor:pointer; flex:0 0 65px; padding:10px 4px; color:white; font-size:11px; text-align:center; border-radius:4px; }
 .product-risk-strip button:focus { outline:3px solid #253142; outline-offset:-3px; }
 .forecast-products, .product-daily { min-width:0; }
-.forecast-products > .forecast-chart-card { margin-bottom:16px; }
+.forecast-products-body > .forecast-chart-card { margin-bottom:16px; }
 .product-daily { margin-top:20px; }
 @media (max-width:767px) { .forecast-product-tabs { display:flex; gap:6px; } .forecast-product-tabs button { flex:1 0 28%; padding:8px; } }
 

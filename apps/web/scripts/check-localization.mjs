@@ -19,6 +19,11 @@ const files = [
   'src/components/ForecastProductsDashboard.tsx',
   'src/components/StationDiseasePanel.tsx',
   'src/components/DiseaseModelSettings.tsx',
+  'src/components/DiseaseCard.tsx',
+  'src/components/PowderyMildewCard.tsx',
+  'src/components/DiseaseModelPicker.tsx',
+  'src/components/DiseaseRiskTimeline.tsx',
+  'src/components/FarmcastTabs.tsx',
   'src/components/diseaseModels.ts',
   'src/components/StationPicker.tsx',
   'src/components/StationMap.tsx',
@@ -65,7 +70,7 @@ for (const file of files) {
       ts.isStringLiteral(node.initializer)) check(node.initializer.text, file);
     if (ts.isPropertyAssignment(node) && ts.isStringLiteral(node.initializer) &&
       node.parent?.parent && ts.isVariableDeclaration(node.parent.parent) &&
-      ['METRIC_LABELS', 'DISEASE_NAMES', 'DISEASE_NOTICES', 'STATUS_LABELS', 'SEVERITIES'].includes(node.parent.parent.name.getText(source))) check(node.initializer.text, file);
+      ['METRIC_LABELS', 'DISEASE_NAMES', 'DISEASE_NOTICES', 'STATUS_LABELS', 'SEVERITIES', 'RISK_LABELS', 'LEVEL_LABELS', 'MISSING_LABELS'].includes(node.parent.parent.name.getText(source))) check(node.initializer.text, file);
     if (ts.isBinaryExpression(node) && node.left.getText(source).startsWith('errors.') &&
       ts.isStringLiteral(node.right)) check(node.right.text, file);
     if (ts.isJsxText(node)) check(node.text.replace(/\s+/g, ' ').trim(), file);

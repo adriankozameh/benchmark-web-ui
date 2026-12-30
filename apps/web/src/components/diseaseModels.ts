@@ -46,6 +46,7 @@ export const DISEASE_NOTICES: Record<string, string> = {
   LEAF_WETNESS_ESTIMATED_FROM_RH_AND_RAIN: 'Leaf wetness is estimated from humidity and rain.',
   MODELS_NOT_FIELD_VALIDATED: 'These weather-based models require local validation.',
   WEATHER_COVERAGE_INCOMPLETE: 'Some weather hours are missing. Missing values are not zero risk.',
+  RECENT_HOURS_FROM_FORECAST: 'Recent hours use forecasts until their observations are saved.',
   NO_OBSERVATION_HISTORY: 'Observed weather history is unavailable.',
   NO_FORECAST_DATA: 'Forecast weather is unavailable.',
   NO_MODELS_ENABLED: 'No disease models are selected for this station.',
@@ -119,8 +120,22 @@ export function diseaseDateLimits(today: string) {
   return { min: shiftDate(today, -366), maxSeason: shiftDate(today, 15), maxSpray: today };
 }
 
+/**
+ * Canonical saved form of a selection: null means every model, including ones added later; [] means none.
+ * IDs the catalog no longer offers are dropped, and the catalog order is kept.
+ */
+export function normalizeSelection(ids: string[] | null, catalog: DiseaseModelMetadata[]): string[] | null {
+  if (ids === null) return null;
+  const selected = new Set(ids), known = catalog.map(model => model.id).filter(id => selected.has(id));
+  return catalog.length > 0 && known.length === catalog.length ? null : known;
+}
+
+export function isModelSelected(id: string, selection: string[] | null): boolean {
+  return selection === null || selection.includes(id);
+}
+
 export type DiseaseDraft = {
-  allModels: boolean; modelIds: string[]; seasonStart: string; humidity: string;
+  seasonStart: string; humidity: string;
   rain: string; rainUnits: DisplayUnits; thresholds: Record<string, string>;
   infestation: 'heavy' | 'moderate' | 'light'; lastSprayDate: string;
 };
@@ -131,8 +146,7 @@ function rainText(mm: number, units: DisplayUnits): string {
 
 export function diseaseDraft(settings: DiseaseSettings, models: DiseaseModelMetadata[], units: DisplayUnits, zone: string): DiseaseDraft {
   const citrus = settings.models[CITRUS_MODEL];
-  return { allModels: settings.modelIds === null, modelIds: settings.modelIds ?? models.map(model => model.id),
-    seasonStart: settings.seasonStart ?? '', humidity: String(settings.wetnessRhThreshold),
+  return { seasonStart: settings.seasonStart ?? '', humidity: String(settings.wetnessRhThreshold),
     rain: rainText(settings.wetnessRainThresholdMm, units), rainUnits: units,
     thresholds: Object.fromEntries(models.filter(model => model.defaultThreshold !== null)
       .map(model => [model.id, settings.models[model.id]?.threshold == null ? '' : String(settings.models[model.id].threshold)])),
@@ -144,7 +158,7 @@ function validDate(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
 }
 
-/** Preserve other model options, default model selection and unchanged spray instants. */
+/** Preserve other model options, the saved model selection and unchanged spray instants. */
 export function buildDiseaseSettings(draft: DiseaseDraft, base: DiseaseSettings, catalog: DiseaseModelMetadata[],
   today: string, zone: string, midnight: (date: string, zone: string) => string): DiseaseSettings {
   const limits = diseaseDateLimits(today);
@@ -161,8 +175,6 @@ export function buildDiseaseSettings(draft: DiseaseDraft, base: DiseaseSettings,
   if (!draft.rain.trim() || !Number.isFinite(rainMm) || rainMm <= 0 || rainMm > 100)
     throw new Error('Enter a rain threshold greater than 0 and at most 100 mm (3.937 inches).');
   const known = new Set(catalog.map(model => model.id));
-  if (new Set(draft.modelIds).size !== draft.modelIds.length || draft.modelIds.some(id => !known.has(id)))
-    throw new Error('Select models from the available station catalog.');
   const options = Object.fromEntries(Object.entries(base.models).map(([id, option]) => [id, { ...option }]));
   for (const model of catalog) {
     if (model.defaultThreshold === null) continue;
@@ -178,6 +190,6 @@ export function buildDiseaseSettings(draft: DiseaseDraft, base: DiseaseSettings,
       : previous && diseaseDate(previous, zone) === draft.lastSprayDate ? previous : midnight(draft.lastSprayDate, zone);
     options[CITRUS_MODEL] = { ...options[CITRUS_MODEL], infestation: draft.infestation, lastSprayAt };
   }
-  return { ...base, modelIds: draft.allModels ? null : [...draft.modelIds], seasonStart: draft.seasonStart || null,
+  return { ...base, seasonStart: draft.seasonStart || null,
     wetnessRhThreshold: humidity, wetnessRainThresholdMm: rainMm, models: options };
 }

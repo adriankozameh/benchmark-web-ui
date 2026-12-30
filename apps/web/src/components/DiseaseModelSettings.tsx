@@ -1,78 +1,57 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DiseaseModelMetadata, DiseaseSettings, DisplayUnits, UserLanguage } from '@benchmark/domain';
 import { errorMessage, t } from '../language';
+import { useUnsavedChanges } from '../unsavedChanges';
 import { zonedMidnight } from './forecastDaily';
 import { SuccessCheck } from './motion/SuccessCheck';
 import { buildDiseaseSettings, CITRUS_MODEL, diseaseDate, diseaseDateLimits, diseaseDraft,
   DISEASE_NAMES, type DiseaseDraft } from './diseaseModels';
 
+/** Model inputs. Which models are shown is chosen in DiseaseModelPicker and saved separately. */
 export function DiseaseModelSettings({ settings, catalog, loading, error, canManage, units, language,
   zone, now, open, onOpenChange, onSave, onRetry }: {
   settings: DiseaseSettings | null; catalog: DiseaseModelMetadata[]; loading: boolean; error: unknown;
   canManage: boolean; units: DisplayUnits; language: UserLanguage; zone: string; now: string;
   open: boolean; onOpenChange: (open: boolean) => void;
-  onSave: (settings: DiseaseSettings) => Promise<DiseaseSettings>; onRetry: () => void;
+  onSave: (update: (settings: DiseaseSettings) => DiseaseSettings) => Promise<void>; onRetry: () => void;
 }) {
-  const [draft, setDraft] = useState<DiseaseDraft | null>(null);
+  // Null while the form matches the saved settings.
+  const [edited, setEdited] = useState<DiseaseDraft | null>(null);
   const [saving, setSaving] = useState(false), [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<unknown>(null);
-  const dirty = useRef(false), mounted = useRef(true);
+  const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  useEffect(() => {
-    if (settings && !dirty.current) setDraft(diseaseDraft(settings, catalog, units, zone));
-  }, [settings, catalog, units, zone]);
+  useUnsavedChanges(edited !== null);
+  const pristine = settings && diseaseDraft(settings, catalog, units, zone);
+  const draft = edited ?? pristine;
   const today = diseaseDate(now, zone), limits = diseaseDateLimits(today);
   const edit = (change: Partial<DiseaseDraft>) => {
-    dirty.current = true; setSaved(false); setSaveError(null);
-    setDraft(current => current ? { ...current, ...change } : current);
-  };
-  const toggleModel = (id: string, checked: boolean) => {
     if (!draft) return;
-    const current = draft.allModels ? catalog.map(model => model.id) : draft.modelIds;
-    edit({ allModels: false, modelIds: checked ? [...new Set([...current, id])] : current.filter(value => value !== id) });
+    const next = { ...draft, ...change };
+    setSaved(false); setSaveError(null);
+    setEdited(JSON.stringify(next) === JSON.stringify(pristine) ? null : next);
   };
   const save = async () => {
-    if (!settings || !draft || !canManage || saving) return;
+    if (!edited || !canManage || saving) return;
     setSaving(true); setSaveError(null); setSaved(false);
     try {
-      const payload = buildDiseaseSettings(draft, settings, catalog, today, zone,
-        (date, timeZone) => new Date(zonedMidnight(date, timeZone)).toISOString());
-      const result = await onSave(payload);
-      if (mounted.current) {
-        dirty.current = false;
-        setDraft(diseaseDraft(result, catalog, units, zone)); setSaved(true);
-      }
+      await onSave(current => buildDiseaseSettings(edited, current, catalog, today, zone,
+        (date, timeZone) => new Date(zonedMidnight(date, timeZone)).toISOString()));
+      if (mounted.current) { setEdited(null); setSaved(true); }
     } catch (cause) {
-      if (mounted.current && !(cause instanceof DOMException && cause.name === 'AbortError')) setSaveError(cause);
+      if (mounted.current) setSaveError(cause);
     } finally { if (mounted.current) setSaving(false); }
   };
   const citrus = catalog.some(model => model.id === CITRUS_MODEL);
   return <details className="disease-settings station-form-card" open={open}
     onToggle={event => onOpenChange(event.currentTarget.open)}>
-    <summary>{t('Disease model settings', language)}<span>{t('Saved per station', language)}</span></summary>
+    <summary>{t('Disease model settings', language)}<span>{t(edited ? 'Unsaved changes' : 'Saved per station', language)}</span></summary>
     {loading && <p role="status">{t('Loading model settings…', language)}</p>}
     {error != null && <div className="alert error" role="alert"><span>{errorMessage(error, language)}</span>
       <button type="button" className="secondary-button" onClick={onRetry}>{t('Retry', language)}</button></div>}
     {settings && draft && <form noValidate onSubmit={event => { event.preventDefault(); void save(); }}>
       {!canManage && <p className="product-note">{t('Only station owners and administrators can change model settings.', language)}</p>}
-      <fieldset disabled={!canManage || saving || loading}>
-        <legend className="disease-field-legend">{t('Models for this station', language)}</legend>
-        <div className="disease-actions disease-model-selection-actions">
-          <button type="button" className="secondary-button" onClick={() => edit({ allModels: true,
-            modelIds: catalog.map(model => model.id) })}>{t('Show all', language)}</button>
-          <button type="button" className="secondary-button" onClick={() => edit({ allModels: false,
-            modelIds: [] })}>{t('Hide all', language)}</button>
-        </div>
-        <p className="product-note">{t('Save model settings to update the models shown for this station.', language)}</p>
-        <label className="disease-check disease-all"><input type="checkbox" checked={draft.allModels}
-          onChange={event => edit({ allModels: event.target.checked,
-            modelIds: event.target.checked ? catalog.map(model => model.id) : [...draft.modelIds] })} />
-          <span>{t('Use all available models', language)}<small>{t('Includes models added in the future.', language)}</small></span></label>
-        <div className="disease-model-choices">{catalog.map(model => <label key={model.id} className="disease-check">
-          <input type="checkbox" checked={draft.allModels || draft.modelIds.includes(model.id)}
-            onChange={event => toggleModel(model.id, event.target.checked)} />
-          <span>{t(DISEASE_NAMES[model.id] ?? model.name, language)}</span>
-        </label>)}</div>
+      <fieldset disabled={!canManage || saving}>
         <div className="disease-settings-grid">
           <label className="field"><span>{t('Disease season start', language)}</span>
             <input type="date" value={draft.seasonStart} min={limits.min} max={limits.maxSeason}
@@ -111,10 +90,9 @@ export function DiseaseModelSettings({ settings, catalog, loading, error, canMan
           <p className="product-note">{t('Only record an application that actually happened. Points restart on the following local day.', language)}</p>
         </section>}
         {canManage && <div className="disease-actions">
-          <button className="primary-button" type="submit" disabled={saving}>{t(saving ? 'Saving…' : 'Save model settings', language)}</button>
-          <button className="secondary-button" type="button" onClick={() => {
-            dirty.current = false; setDraft(diseaseDraft(settings, catalog, units, zone)); setSaveError(null); setSaved(false);
-          }}>{t('Discard changes', language)}</button>
+          <button className="primary-button" type="submit" disabled={saving || !edited}>{t(saving ? 'Saving…' : 'Save model settings', language)}</button>
+          <button className="secondary-button" type="button" disabled={!edited}
+            onClick={() => { setEdited(null); setSaveError(null); }}>{t('Discard changes', language)}</button>
         </div>}
       </fieldset>
       {saved && <p className="success-status" role="status"><SuccessCheck size={16} />{t('Disease model settings saved.', language)}</p>}

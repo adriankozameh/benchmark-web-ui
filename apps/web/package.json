@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "test:diseases": "node --experimental-transform-types --test scripts/disease-models.test.mjs scripts/disease-api.test.mjs",
+    "test:diseases": "node --experimental-transform-types --test scripts/disease-models.test.mjs scripts/disease-api.test.mjs scripts/disease-risk.test.mjs scripts/disease-store.test.mjs scripts/powdery-mildew.test.mjs",
     "test:providers": "node --experimental-transform-types --test scripts/data-providers.test.mjs",
     "test:admin": "node --experimental-transform-types --test scripts/admin-subscriptions.test.mjs",
     "test:hardware": "node --experimental-transform-types --test scripts/hardware-assistant.test.mjs",

@@ -43,6 +43,7 @@ import { Expandable } from './components/motion/Expandable';
 import { RollingNumber } from './components/motion/RollingNumber';
 import { SuccessCheck } from './components/motion/SuccessCheck';
 import { errorMessage, t } from './language';
+import { confirmDiscard } from './unsavedChanges';
 import { loadAppConfig } from './config';
 import type { AppConfig, ConfigurationIssue } from './config';
 
@@ -422,7 +423,9 @@ function AuthenticatedApp({
   const languageRef = useRef<UserLanguage>('en');
   const [route, setRoute] = useState<AppRoute | null>(() => parseRoute(window.location.pathname));
 
+  const routeRef = useRef(route); routeRef.current = route;
   const navigate = useCallback((nextRoute: AppRoute, replace = false) => {
+    if (!confirmDiscard(languageRef.current)) return;
     setBuySeatsFor(null);
     const path = routePath(nextRoute);
     if (replace) window.history.replaceState({}, '', path);
@@ -431,10 +434,16 @@ function AuthenticatedApp({
   }, [routePath]);
 
   useEffect(() => {
-    const handlePopState = () => { setBuySeatsFor(null); setRoute(parseRoute(window.location.pathname)); };
+    const handlePopState = () => {
+      // The browser has already moved; restore the address when the user decides to stay.
+      if (routeRef.current && !confirmDiscard(languageRef.current)) {
+        window.history.pushState({}, '', routePath(routeRef.current));
+        return;
+      }
+      setBuySeatsFor(null); setRoute(parseRoute(window.location.pathname)); };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [parseRoute]);
+  }, [parseRoute, routePath]);
 
   const organization = useMemo(
     () => me?.organizations.find((item) => item.id === selectedOrganizationId)
@@ -542,6 +551,8 @@ function AuthenticatedApp({
     );
   }
 
+  const logout = () => { if (confirmDiscard(language)) onLogout(); };
+
   const dashboardNav = [
     { page: 'forecast' as const, label: 'Forecast', icon: ForecastIcon },
     { page: 'burncast' as const, label: 'Burncast', icon: BurncastIcon },
@@ -631,7 +642,7 @@ function AuthenticatedApp({
               <span>{language === 'es' ? `${t('plan', language)} ${t(organization?.plan ?? 'FREE', language)}` : `${organization?.plan ?? 'FREE'} plan`}</span>
             </div>
           </div>
-          <button type="button" className="icon-button inverse" onClick={onLogout} aria-label={t('Log out', language)}>
+          <button type="button" className="icon-button inverse" onClick={logout} aria-label={t('Log out', language)}>
             <LogOut size={17} />
           </button>
         </div>
@@ -650,7 +661,7 @@ function AuthenticatedApp({
             {route.section === 'admin' && isSuperAdmin && <span className="plan-pill pro platform-admin-pill">SUPERADMIN</span>}
             {organization && route.section !== 'admin' && <span className={`plan-pill ${organization.plan.toLowerCase()}`}>{t(organization.plan, language)}</span>}
             {route.section !== 'admin' && organization?.plan === 'FREE' && ['OWNER', 'ADMIN'].includes(organization.role) && <button type="button" className="secondary-button" onClick={() => navigate({ section: 'settings', page: 'billing' })}>{t('Upgrade plan', language)}</button>}
-            <button type="button" className="icon-button mobile-logout" onClick={onLogout} aria-label={t('Log out', language)}>
+            <button type="button" className="icon-button mobile-logout" onClick={logout} aria-label={t('Log out', language)}>
               <LogOut size={17} />
             </button>
           </div>

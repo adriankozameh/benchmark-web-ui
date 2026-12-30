@@ -1,6 +1,6 @@
 # FarmCast station disease models
 
-The FarmCast dashboard now displays the five Java disease models implemented in the backend. Open **Dashboard → Farmcast**, choose a station, and use the **Crop disease models** section below the station controls.
+The FarmCast dashboard now displays the five Java disease models implemented in the backend. Open **Dashboard → Farmcast**, choose a station, and open the **Diseases** tab. Season totals, forecast charts and the daily summary are under **Growing conditions**.
 
 Deploy the backend disease-model update before this frontend. The frontend uses these station-scoped routes:
 
@@ -13,6 +13,28 @@ PUT /api/v1/organizations/{organizationId}/stations/{stationId}/diseases/setting
 
 No new frontend runtime dependencies, environment variables or database migrations are required. The existing Cognito access token and API error handling apply to every request.
 
+## Choosing the models shown
+
+**Show all**, **Hide all** and the model checkboxes apply at once and save to the station's settings:
+
+| Action | Saved `modelIds` | Screen |
+|---|---|---|
+| Show all, or every box checked | `null` (includes models added later) | Every model |
+| Some boxes checked | The selected IDs | Only those models |
+| Hide all | `[]` | No cards, charts or timeline; polling stops |
+
+The selection belongs to the station, so everyone in the organization sees it. Only owners and administrators can change it. Rapid clicks save the last choice; a failed save returns to the saved selection and shows an error.
+
+**Powdery mildew index** follows the same controls. It comes from the forecast products endpoint, not the disease catalog, so the backend cannot store its checkbox: the choice is kept per station in the browser. Without one, the index appears only when every model is shown. Its risk levels follow the [UC Davis index for grapes](https://ipm.ucanr.edu/agriculture/grape/powdery-mildew/):
+
+| Index | Level | Color |
+|---|---|---|
+| 0–30 | Low | Green |
+| Above 30, below 60 | Moderate | Yellow |
+| 60–100 | High | Red |
+
+UC publishes 0–30, 40–50 and 60 or above; values in the gaps count as moderate. The backend calculates one value per local day (`products.daily[].values.POWDERY_MILDEW`); deploy it before this frontend. Days without a value show **Needs 10 days of history**.
+
 ## Results
 
 | Model | Main readout | Additional charts |
@@ -23,20 +45,24 @@ No new frontend runtime dependencies, environment variables or database migratio
 | Citrus Alternaria brown spot | Points since the season or recorded-spray baseline | Daily points and complete 5/7/10/14-day sums |
 | Spinach downy mildew | Light-infection progress | Light, moderate and severe infection-progress percentages |
 
-Cards show the latest complete observed and forecast samples, their dates, the applicable threshold and forecast event count. Events and charts cover the selected window, including earlier threshold crossings. The readiness badges describe the available data; the readouts and events describe modeled conditions.
+Each card shows its risk, next forecast risk, forecast peak, latest observed result and chart. Cards are sorted by urgency:
 
-**View model details** opens a chart, metric selector, event table and model information. Observed and forecast values have separate colors. Threshold lines appear for the relevant cumulative scores and 100% infection requirements. Missing values stay as gaps. A model can show valid daily scores while a cumulative baseline remains unavailable.
+- **At risk now**: the threshold is reached today or by an observation no older than yesterday, or an infection was observed in the last 24 hours.
+- **Risk forecast**: a forecast day reaches the threshold.
+- **Risk unknown**: there are no usable values, or the model has no known threshold.
+- **No risk in available days**: nothing is reached, but some days have no data.
+- **No risk forecast**: every day has data and none reaches the threshold.
 
-The existing forecast-period selector controls the number of forecast days. **History shown** requests a 7–366-day weather lookback and sets the visible historical chart range. A configured season or recorded-spray baseline may cause the backend to read earlier weather; the frontend retains the backend's calculated totals when clipping the displayed series.
+Lettuce is at risk when infection conditions are met, and spinach at 100% light-infection progress. The other models use the station threshold or the model default. The **Risk timeline** shows the highest value per model and local day.
 
-Detailed series are requested only after a model is expanded. One detailed response is reused across models for that station, window and backend snapshot. Station, organization, location/settings refresh and time-window changes invalidate the displayed snapshot. Obsolete requests are canceled, late responses are ignored, and permission failures clear the previous results.
+Empty boxes state the reason: **Set season start** (opens the settings for owners and administrators), **Needs 7 complete days**, **Incomplete since start date**, **Missing weather hours**, **Before season start** or **Before last spray date**. Notes under the table name the days with missing hours.
+
+One request with `includeSeries=true` loads every selected model. Results refresh when they expire. Existing results stay visible during a refresh or after a failure; network, 408, 429 and 5xx errors retry after 10 seconds, doubling up to 5 minutes. HTTP 401 and 403 clear the results.
 
 ## Per-station settings
 
 Open **Model settings** or **Disease model settings** to:
 
-- Select the models relevant to the station. **Use all available models** retains the backend's automatic selection, including future models. A custom selection remains fixed; an empty selection disables evaluation.
-- Use **Show all** to select all available models, including future additions, or **Hide all** to clear the selection. Individual checkboxes allow any subset. Click **Save model settings** to persist the selection in the backend and update the displayed model cards; it is restored when returning to the station or reloading the page. These controls preserve the station's other model inputs.
 - Set the disease season start and the humidity/rain thresholds used to estimate leaf wetness.
 - Override almond, pistachio or citrus thresholds under **Model parameters**, or leave them blank to use defaults.
 - Set citrus infestation level and the last recorded spray date.
@@ -57,6 +83,8 @@ If the new endpoints are unavailable, the disease section offers a retry while t
 
 English and Spanish cover model names, controls, notices and validation messages. Dates follow the station time zone, including daylight-saving changes. The layout adapts to desktop and phone widths; tables scroll within their own containers.
 
+Leaving with unsaved settings or season dates asks for confirmation.
+
 ## Development checks
 
 ```bash
@@ -72,15 +100,14 @@ cd apps/web
 node --experimental-transform-types --test scripts/*.test.mjs
 ```
 
-Delivery verification used 125 automated tests, including 30 new disease/API tests. Thirteen browser scenarios with test API responses covered desktop/mobile layout, chart reuse, percentage reference lines, Fahrenheit tooltips, saved dates, canonical rain thresholds, Spanish, member permissions, out-of-order station responses, permission denial, disabling all models and an unavailable backend. The production build and localization check passed.
-
 ## Source layout
 
-- `packages/domain/src/diseases.ts`: backend response/settings types.
+- `packages/domain/src/diseases.ts`: backend response and settings types.
 - `packages/api/src/index.ts`: authenticated disease endpoint methods.
-- `StationDiseasePanel`: cards, model details, chart and event presentation.
-- `DiseaseModelSettings`: station configuration form.
-- `useStationDiseases`: scoped requests, cancellation, refresh and lazy series loading.
-- `diseaseModels`: pure display, date, validation and settings-conversion helpers.
+- `StationDiseasePanel`: page section; `DiseaseModelPicker`, `DiseaseRiskTimeline`, `DiseaseCard` and `DiseaseModelSettings` are its parts.
+- `stationDiseaseStore`: requests, polling, retries and serialized saves. `useStationDiseases` binds it to React.
+- `diseaseRisk`: risk level, next risk, peak and timeline days.
+- `diseaseModels`: display, date, validation and settings-conversion helpers.
+- `unsavedChanges`: confirmation before leaving an edited form.
 
 New backend models appear in the catalog automatically. Add model-specific metric descriptors, names and translations when a future model needs additional units or controls.

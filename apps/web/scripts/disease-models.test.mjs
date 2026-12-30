@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildDiseaseSettings, CITRUS_MODEL, diseaseDate, diseaseDateLimits, diseaseDraft, diseaseMetrics,
   diseasePlotPoints, diseaseQueryKey, diseaseSampleValue, diseaseThreshold, DISEASE_METRICS,
-  DISEASE_NAMES, DISEASE_NOTICES, primaryDiseaseMetric, visibleDiseaseEvents } from '../src/components/diseaseModels.ts';
+  DISEASE_NAMES, DISEASE_NOTICES, normalizeSelection, primaryDiseaseMetric, visibleDiseaseEvents } from '../src/components/diseaseModels.ts';
 import { zonedMidnight } from '../src/components/forecastDaily.ts';
 import { errorMessage, t } from '../src/language.ts';
 
@@ -103,11 +103,11 @@ test('saving preserves automatic future-model selection and unrelated model opti
   assert.equal(original.seasonStart, null, 'the input object was not mutated');
 });
 
-test('empty selection disables models and blank optional values restore defaults', () => {
-  const original = base(), draft = diseaseDraft(original, catalog, 'METRIC', ZONE);
-  draft.allModels = false; draft.modelIds = []; draft.lastSprayDate = ''; draft.thresholds.almond_alternaria_dsv = '';
+test('blank optional values restore defaults and the saved selection is kept', () => {
+  const original = { ...base(), modelIds: ['lettuce_downy_mildew'] }, draft = diseaseDraft(original, catalog, 'METRIC', ZONE);
+  draft.lastSprayDate = ''; draft.thresholds.almond_alternaria_dsv = '';
   const saved = buildDiseaseSettings(draft, original, catalog, today, ZONE, midnight);
-  assert.deepEqual(saved.modelIds, []);
+  assert.deepEqual(saved.modelIds, ['lettuce_downy_mildew']);
   assert.equal(saved.models[CITRUS_MODEL].lastSprayAt, null);
   assert.equal(saved.models.almond_alternaria_dsv.threshold, null);
 });
@@ -151,13 +151,18 @@ for (const [field, value] of [['humidity', ''], ['humidity', '0'], ['humidity', 
   });
 }
 
-test('thresholds and model IDs are validated before any settings request', () => {
+test('thresholds are validated before any settings request', () => {
   const original = base(), draft = diseaseDraft(original, catalog, 'METRIC', ZONE);
   draft.thresholds.almond_alternaria_dsv = 'NaN';
   assert.throws(() => buildDiseaseSettings(draft, original, catalog, today, ZONE, midnight));
-  draft.thresholds.almond_alternaria_dsv = '';
-  draft.modelIds = ['missing']; draft.allModels = false;
-  assert.throws(() => buildDiseaseSettings(draft, original, catalog, today, ZONE, midnight));
+});
+
+test('selections are saved in one canonical form', () => {
+  const ids = catalog.map(model => model.id);
+  assert.equal(normalizeSelection(null, catalog), null);
+  assert.equal(normalizeSelection([...ids].reverse(), catalog), null, 'selecting every model keeps future models enabled');
+  assert.deepEqual(normalizeSelection([], catalog), []);
+  assert.deepEqual(normalizeSelection([ids[2], 'retired_model', ids[0], ids[0]], catalog), [ids[0], ids[2]]);
 });
 
 test('model names, metric labels and weather notices all have Spanish translations', () => {
