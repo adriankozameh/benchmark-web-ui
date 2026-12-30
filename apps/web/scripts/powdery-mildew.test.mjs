@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isPowderyMildewShown, powderyMildewDates, powderyMildewDays, powderyMildewLevel, powderyMildewPeak } from '../src/components/powderyMildew.ts';
+import { isPowderyMildewShown, powderyMildewDates, powderyMildewDays, powderyMildewLevel, powderyMildewPeak, powderyMildewValue } from '../src/components/powderyMildew.ts';
 
 test('powdery mildew follows the station selection until a choice is made on this browser', () => {
   assert.equal(isPowderyMildewShown(null, null), true);
@@ -25,4 +25,27 @@ test('daily values keep unknown days empty and ignore the old hourly index', () 
   assert.deepEqual(days.map(({ value, level }) => [value, level]), [[40, 'moderate'], [60, 'high'], [60, 'high'], [null, null]]);
   assert.deepEqual(powderyMildewPeak(days), { date: '2026-12-29', value: 60 });
   assert.equal(powderyMildewPeak([]), null);
+});
+
+test('the daily MAX contract supplies the timeline and chart while preserving zero values', () => {
+  const data = { forecast: { from: '2026-12-30T08:00:00Z', to: '2027-01-02T08:00:00Z', timeZone: 'America/Los_Angeles' },
+    products: { daily: [
+      { localDate: '2026-12-30', values: { POWDERY_MILDEW_MIN: 0, POWDERY_MILDEW_MAX: 60 } },
+      { localDate: '2026-12-31', values: { POWDERY_MILDEW_MIN: 0, POWDERY_MILDEW_MAX: 0 } },
+      { localDate: '2027-01-01', values: {} },
+    ] } };
+  assert.deepEqual(powderyMildewDays(data, powderyMildewDates(data)).map(({ value, level }) => [value, level]),
+    [[60, 'high'], [0, 'low'], [null, null]]);
+  assert.equal(powderyMildewValue({ POWDERY_MILDEW_MAX: 60 }), 60);
+  assert.equal(powderyMildewValue({ POWDERY_MILDEW: 0, POWDERY_MILDEW_MAX: 60 }), 0);
+  assert.equal(powderyMildewValue({ POWDERY_MILDEW_MIN: 0 }), null);
+  assert.equal(powderyMildewValue({ POWDERY_MILDEW_MAX: Infinity }), null);
+});
+
+test('a historical observation reference day has no invented forecast index', () => {
+  const data = { forecast: { from: '2026-12-30T08:00:00Z', to: '2026-12-31T08:00:00Z', timeZone: 'America/Los_Angeles' },
+    products: { daily: [{ localDate: '2026-12-30', values: { POWDERY_MILDEW_MAX: 60 } }] } };
+  const days = powderyMildewDays(data, ['2026-12-28', '2026-12-30']);
+  assert.deepEqual(days[0], { date: '2026-12-28', value: null, level: null, outsideWindow: true });
+  assert.equal(days[1].value, 60);
 });

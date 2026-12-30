@@ -33,7 +33,7 @@ The selection belongs to the station, so everyone in the organization sees it. O
 | Above 30, below 60 | Moderate | Yellow |
 | 60–100 | High | Red |
 
-UC publishes 0–30, 40–50 and 60 or above; values in the gaps count as moderate. The backend calculates one value per local day (`products.daily[].values.POWDERY_MILDEW`); deploy it before this frontend. Days without a value show **Needs 10 days of history**.
+UC publishes 0–30, 40–50 and 60 or above; values in the gaps count as moderate. The timeline and chart read the backend's daily `products.daily[].values.POWDERY_MILDEW_MAX`, with support for a canonical daily `POWDERY_MILDEW` value when present. A missing value shows **Index unavailable**; absence alone does not establish a ten-day history requirement. The index is supplied by the forecast-products API, so the historical observation-reference column shows **Forecast only** for this row.
 
 ## Results
 
@@ -55,7 +55,13 @@ Each card shows its risk, next forecast risk, forecast peak, latest observed res
 
 Lettuce is at risk when infection conditions are met, and spinach at 100% light-infection progress. The other models use the station threshold or the model default. The **Risk timeline** shows the highest value per model and local day.
 
-Empty boxes state the reason: **Set season start** (opens the settings for owners and administrators), **Needs 7 complete days**, **Incomplete since start date**, **Missing weather hours**, **Before season start** or **Before last spray date**. Notes under the table name the days with missing hours.
+With the updated backend, `observationCutoff` is the exclusive end of the completed UTC observation batch, and `evaluationDate` is its last fully covered local calendar day. The panel displays both in station time, prepends an **Observed** reference column for `evaluationDate`, and keeps **Today** and the upcoming dates on their actual calendar dates. The historical chart starts relative to that observation reference day. Older backend responses remain supported without the reference column.
+
+Pending hours from the observation cutoff to the current hour use available forecast weather and retain forecast provenance. The panel displays **Recent hours use forecasts until their observations are saved** when applicable. Genuine gaps remain part of the original coverage; the UI never skips a calendar day to make a rolling baseline look complete.
+
+With `dataQuality` from the updated backend, all five station disease models require 80% usable weather hours per local day (normally 20/24). Small gaps on qualifying days are estimated from nearby original readings within that day and within observed or forecast data. Gaps without suitable original readings stay unknown. The panel shows original hours available. Each card reports its model-specific original and estimated hours and minimum daily coverage, with **Data ready · estimated** when applicable. Estimates may affect rain totals and wet-period timing; they are identified in the model notice and chart annotation. Days below the threshold remain unavailable. Older backend responses retain their existing labels.
+
+Empty boxes state the reason: **Set season start** (opens the settings for owners and administrators), **Needs 7 qualifying days** (seven consecutive days with sufficient daily coverage), **Incomplete since start date**, **Missing weather hours**, **Before season start** or **Before last spray date**. Notes under the table name the days whose weather still blocks calculation.
 
 One request with `includeSeries=true` loads every selected model. Results refresh when they expire. Existing results stay visible during a refresh or after a failure; network, 408, 429 and 5xx errors retry after 10 seconds, doubling up to 5 minutes. HTTP 401 and 403 clear the results.
 

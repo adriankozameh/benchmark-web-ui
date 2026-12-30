@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assessRisk, compareRisk, datesMissingWeather, forecastDates } from '../src/components/diseaseRisk.ts';
+import { assessObservedDay, assessRisk, compareRisk, datesMissingWeather, diseaseHistoryStart, forecastDates, timelineDates } from '../src/components/diseaseRisk.ts';
 
 const response = { generatedAt: '2026-12-28T18:00:00Z', to: '2027-01-01T08:00:00Z', timeZone: 'America/Los_Angeles' };
 const DATES = ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31'];
@@ -17,6 +17,39 @@ const event = (time, forecast, kind = 'infection') => ({ kind, time, start: null
 
 test('forecast days run from the evaluation day to the end of the window in station time', () => {
   assert.deepEqual(forecastDates(response), DATES);
+});
+
+test('the completed observation day is prepended without moving or relabeling forecast dates', () => {
+  const data = { ...response, evaluationDate: '2026-12-26', observationCutoff: '2026-12-28T00:00:00Z' };
+  assert.deepEqual(timelineDates(data), ['2026-12-26', ...DATES]);
+  assert.deepEqual(forecastDates(data), DATES);
+  assert.deepEqual(timelineDates(response), DATES);
+  assert.deepEqual(timelineDates({ ...response, evaluationDate: DATES[0] }), DATES);
+});
+
+test('the historical chart window follows the observation reference date, including DST', () => {
+  assert.equal(diseaseHistoryStart({ ...response, evaluationDate: '2026-12-26' }, 7), Date.parse('2026-12-20T08:00:00Z'));
+  assert.equal(diseaseHistoryStart(response, 7), Date.parse('2026-12-21T08:00:00Z'));
+  assert.equal(diseaseHistoryStart({ ...response, evaluationDate: '2026-11-07' }, 7), Date.parse('2026-11-01T07:00:00Z'));
+});
+
+test('the observed reference cell uses only observed data for its actual local date', () => {
+  const id = 'almond_alternaria_dsv', item = result(id, [30, 30, 30, 30]);
+  item.series.push(sample(id, '2026-12-26', 12, false), sample(id, '2026-12-26', 99, true));
+  assert.deepEqual(assessObservedDay(item, '2026-12-26', response.timeZone),
+    { date: '2026-12-26', value: 12, reached: true, missing: null });
+  item.series = [sample(id, '2026-12-26', null, false, 'INCOMPLETE_WEATHER')];
+  assert.deepEqual(assessObservedDay(item, '2026-12-26', response.timeZone),
+    { date: '2026-12-26', value: null, reached: false, missing: 'weather' });
+});
+
+test('projected weather for elapsed hours remains a forecast, never a new observation', () => {
+  const id = 'almond_alternaria_dsv', item = result(id, [12, 1, 1, 1]);
+  item.series[0].time = '2026-12-28T10:00:00Z';
+  const risk = assessRisk(item, response);
+  assert.equal(risk.level, 'forecast');
+  assert.equal(risk.nextDate, '2026-12-28');
+  assert.equal(assessObservedDay(item, '2026-12-28', response.timeZone).value, null);
 });
 
 test('a mid-window peak is reported even when the last forecast day is below the threshold', () => {

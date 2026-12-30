@@ -5,7 +5,7 @@ import { locale, t } from '../language';
 import { MetricChart } from './ForecastDashboard';
 import { createDayFormatter } from './DiseaseRiskTimeline';
 import { DISEASE_METRICS, DISEASE_NAMES, DISEASE_NOTICES, diseaseMetrics, diseasePlotPoints,
-  diseaseSampleValue, primaryDiseaseMetric, visibleDiseaseEvents } from './diseaseModels';
+  diseaseSampleValue, diseaseStatusLabel, primaryDiseaseMetric, visibleDiseaseEvents } from './diseaseModels';
 import { riskThreshold, type DiseaseRisk, type RiskLevel } from './diseaseRisk';
 
 const OBSERVED_COLOR = '#2479ab', FORECAST_COLOR = '#be3748';
@@ -14,7 +14,6 @@ const LETTUCE = 'lettuce_downy_mildew';
 
 const RISK_LABELS: Record<RiskLevel, string> = { current: 'At risk now', forecast: 'Risk forecast', unknown: 'Risk unknown',
   incomplete: 'No risk in available days', clear: 'No risk forecast' };
-const STATUS_LABELS = { READY: 'Data ready', PARTIAL: 'Incomplete data', NO_DATA: 'No usable result', NEEDS_CONFIGURATION: 'Setup required' };
 const SEVERITIES: Record<string, string> = { light: 'Light', moderate: 'Moderate', severe: 'Severe', threshold_reached: 'Threshold reached' };
 const EVENT_UNITS: Record<string, string> = { spinach_downy_mildew: 'infection units', [LETTUCE]: 'h',
   citrus_alternaria_alter_rater: 'points', almond_alternaria_dsv: 'DSV', pistachio_alternaria_dsv: 'DSV' };
@@ -61,7 +60,12 @@ export function DiseaseCard({ risk, canManage, onConfigure, ...props }: CardProp
     <div className="disease-card-facts">
       {threshold !== null && !isLettuce && <span>{t('Threshold', language)}: <strong>{number.format(threshold)} {t(unit, language)}</strong></span>}
       <span>{t('Days with data', language)}: <strong>{risk.daysWithValue} / {risk.days.length}</strong></span>
-      <span>{t(STATUS_LABELS[result.status] ?? 'Result unavailable', language)}</span>
+      <span>{t(diseaseStatusLabel(result), language)}</span>
+      {result.dataQuality && <>
+        <span>{t('Original weather hours', language)}: <strong>{number.format(result.dataQuality.usableHours)} / {number.format(result.dataQuality.expectedHours)}</strong></span>
+        <span>{t('Estimated weather hours', language)}: <strong>{number.format(result.dataQuality.estimatedHours)}</strong></span>
+        <span>{t('Minimum daily coverage', language)}: <strong>{number.format(result.dataQuality.minimumDailyCoveragePercent)}%</strong></span>
+      </>}
     </div>
     {result.notices.map(code => <p className="disease-card-note" key={code}>{t(DISEASE_NOTICES[code] ?? 'Additional model information needs attention.', language)}</p>)}
     {result.status === 'NO_DATA' && <p className="disease-card-note">{t('No complete result is available for this station and period.', language)}</p>}
@@ -104,10 +108,13 @@ function DiseaseChart({ result, response, language, units, from, to }: CardProps
       <MetricChart metric={metric.unit === 'temperature' ? 'TEMPERATURE' : 'DISEASE_VALUE'}
         title={`${t(metric.label, language)}${metric.unit && metric.unit !== 'temperature' ? ` (${t(metric.unit, language)})` : ''}`}
         points={points} providers={[observed, forecast]} colors={{ [observed]: OBSERVED_COLOR, [forecast]: FORECAST_COLOR }}
+        seriesBridge={{ from: observed, to: forecast, color: OBSERVED_COLOR }}
         timeZone={response.timeZone} units={units} language={language} windowStart={from} windowEnd={to}
         maxGapMs={result.model.timestep === 'daily' ? 26 * HOUR_MS : 1.5 * HOUR_MS}
         reference={threshold === null ? undefined : { value: threshold, label: t('Threshold', language) }}
-        annotation={<p>{t('Missing values remain gaps. Forecast values are estimates.', language)}</p>} />
+        annotation={<p>{t((result.dataQuality?.estimatedHours ?? 0) > 0
+          ? 'This result includes estimated missing weather hours. Forecast values are estimates.'
+          : 'Missing values remain gaps. Forecast values are estimates.', language)}</p>} />
     </> : <p className="product-note">{t('No usable chart values are available for this metric and period.', language)}</p>}
   </div>;
 }

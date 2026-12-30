@@ -1,6 +1,6 @@
 import type { DiseaseEvent, DiseaseModelResult, DiseaseSample, StationDiseaseResponse } from '@benchmark/domain';
 import { CITRUS_MODEL, diseaseSampleValue, diseaseThreshold, primaryDiseaseMetric } from './diseaseModels.ts';
-import { addDays, localDate } from './forecastDaily.ts';
+import { addDays, localDate, zonedMidnight } from './forecastDaily.ts';
 
 const DAY_MS = 86_400_000;
 
@@ -54,6 +54,31 @@ export function forecastDates(response: Pick<StationDiseaseResponse, 'generatedA
   const dates: string[] = [];
   for (let date = localDate(Date.parse(response.generatedAt), response.timeZone); date <= last; date = addDays(date, 1)) dates.push(date);
   return dates;
+}
+
+/** Keep the completed observation day separate from the actual upcoming forecast dates. */
+export function timelineDates(response: Pick<StationDiseaseResponse, 'generatedAt' | 'to' | 'timeZone' | 'evaluationDate'>): string[] {
+  const dates = forecastDates(response);
+  return response.evaluationDate && dates[0] && response.evaluationDate < dates[0]
+    ? [response.evaluationDate, ...dates] : dates;
+}
+
+export function diseaseHistoryStart(response: Pick<StationDiseaseResponse, 'generatedAt' | 'timeZone' | 'evaluationDate'>,
+  historyDays: number): number {
+  const end = response.evaluationDate ? addDays(response.evaluationDate, 1) : localDate(Date.parse(response.generatedAt), response.timeZone);
+  return zonedMidnight(addDays(end, -historyDays), response.timeZone);
+}
+
+/** A historical reference cell only includes observed samples and observed events. */
+export function assessObservedDay(result: DiseaseModelResult, date: string, zone: string): RiskDay {
+  const metric = primaryDiseaseMetric(result), threshold = riskThreshold(result);
+  const samples = result.series.filter(sample => !sample.forecast && sample.localDate === date);
+  const values = samples.map(sample => diseaseSampleValue(sample, metric)).filter((value): value is number => value !== null);
+  const value = values.length > 0 ? Math.max(...values) : null;
+  const reached = (value !== null && threshold !== null && value >= threshold)
+    || result.events.some(event => !event.forecast && (event.kind === 'infection' || threshold === null)
+      && localDate(Date.parse(event.time), zone) === date);
+  return { date, value, reached, missing: value === null ? missingReason(result, samples) : null };
 }
 
 export function assessRisk(result: DiseaseModelResult,

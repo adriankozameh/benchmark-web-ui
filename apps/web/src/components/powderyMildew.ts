@@ -4,8 +4,7 @@ import { addDays, localDate } from './forecastDaily.ts';
 /** A forecast index, not a backend disease model: it has no catalog entry or observed values. */
 export const POWDERY_MILDEW = 'POWDERY_MILDEW';
 
-/** The backend needs this much history before it reports the index. */
-export const POWDERY_MILDEW_HINT = 'The index needs about 10 recent days of complete hourly temperatures.';
+export const POWDERY_MILDEW_HINT = 'The daily index is unavailable for some dates. Missing values do not mean zero risk.';
 
 const storageKey = (stationId: string) => `benchmark.powderyMildew.${stationId}`;
 
@@ -41,7 +40,13 @@ export function powderyMildewLevel(value: number): PowderyMildewLevel | null {
   return value >= POWDERY_MILDEW_HIGH ? 'high' : value > LOW_MAX ? 'moderate' : 'low';
 }
 
-export type PowderyMildewDay = { date: string; value: number | null; level: PowderyMildewLevel | null };
+export type PowderyMildewDay = { date: string; value: number | null; level: PowderyMildewLevel | null; outsideWindow?: boolean };
+
+/** Current backends provide daily MIN/MAX; accept the canonical daily key from newer servers too. */
+export function powderyMildewValue(values: Record<string, number>): number | null {
+  const value = values[POWDERY_MILDEW] ?? values[`${POWDERY_MILDEW}_MAX`];
+  return value !== undefined && Number.isFinite(value) ? value : null;
+}
 
 /** Local dates covered by the forecast, used when no disease model supplies the timeline dates. */
 export function powderyMildewDates({ forecast }: ForecastProductsResponse): string[] {
@@ -52,10 +57,12 @@ export function powderyMildewDates({ forecast }: ForecastProductsResponse): stri
 
 /** The backend calculates one index per local day; a day it leaves out is unknown, not zero. */
 export function powderyMildewDays(data: ForecastProductsResponse, dates: string[]): PowderyMildewDay[] {
-  const values = new Map(data.products.daily.map(day => [day.localDate, day.values[POWDERY_MILDEW]]));
+  const forecastWindow = new Set(powderyMildewDates(data));
+  const values = new Map(data.products.daily.map(day => [day.localDate, powderyMildewValue(day.values)]));
   return dates.map(date => {
+    if (!forecastWindow.has(date)) return { date, value: null, level: null, outsideWindow: true };
     const value = values.get(date);
-    return value !== undefined && Number.isFinite(value) ? { date, value, level: powderyMildewLevel(value) } : { date, value: null, level: null };
+    return value !== undefined && value !== null ? { date, value, level: powderyMildewLevel(value) } : { date, value: null, level: null };
   });
 }
 

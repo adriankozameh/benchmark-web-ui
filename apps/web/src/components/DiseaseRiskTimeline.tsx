@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { DiseaseModelResult, UserLanguage } from '@benchmark/domain';
 import { locale, t } from '../language';
 import { DISEASE_METRICS, DISEASE_NAMES } from './diseaseModels';
-import { datesMissingWeather, type DiseaseRisk, type MissingReason } from './diseaseRisk';
+import { datesMissingWeather, type DiseaseRisk, type MissingReason, type RiskDay } from './diseaseRisk';
 import { POWDERY_MILDEW_HINT, type PowderyMildewDay, type PowderyMildewLevel } from './powderyMildew';
 
 const LEVEL_LABELS: Record<PowderyMildewLevel, string> = { low: 'Low risk', moderate: 'Moderate risk', high: 'High risk' };
@@ -28,42 +28,45 @@ function missingHint(result: DiseaseModelResult, risk: DiseaseRisk, language: Us
   const reasons = new Set(risk.days.map(day => day.missing));
   if (reasons.has('setup')) return t('Set the season start or the last spray date so points can be added up.', language);
   const dates = datesMissingWeather(result, risk.days[0]?.date ?? '').map(createDayFormatter(language)).join('; ');
-  if (reasons.has('history')) return `${t('Each value adds up 7 complete days in a row.', language)}${dates ? ` ${t('Days with missing hours', language)}: ${dates}.` : ''}`;
+  if (reasons.has('history')) return `${t(result.dataQuality
+    ? 'Each value requires 7 consecutive days with at least 80% usable weather hours per day.'
+    : 'Each value adds up 7 complete days in a row.', language)}${dates ? ` ${t('Days with missing hours', language)}: ${dates}.` : ''}`;
   if (reasons.has('baseline')) return t('Some weather hours are missing since the season start or last spray date, so the total is unknown.', language);
   if (reasons.has('weather')) return dates ? `${t('Days with missing hours', language)}: ${dates}.` : undefined;
   return undefined;
 }
 
-export function diseaseTimelineRow(result: DiseaseModelResult, risk: DiseaseRisk, language: UserLanguage): TimelineRow {
+export function diseaseTimelineRow(result: DiseaseModelResult, risk: DiseaseRisk, language: UserLanguage, observed?: RiskDay): TimelineRow {
   const { model } = result, suffix = DISEASE_METRICS[model.id]?.[0]?.unit === '%' ? '%' : '';
   return { id: model.id, name: t(DISEASE_NAMES[model.id] ?? model.name, language), hint: missingHint(result, risk, language),
-    cells: risk.days.map(({ date, value, reached, missing }) => ({
+    cells: (observed ? [observed, ...risk.days] : risk.days).map(({ date, value, reached, missing }) => ({
       date, state: reached ? 'high' : value === null ? 'missing' : 'low', label: reached ? t('Risk', language) : undefined,
       needsSetup: missing === 'setup',
-      text: value === null ? reached ? '' : t(MISSING_LABELS[missing ?? 'none'], language)
+      text: value === null ? reached ? '' : t(missing === 'history' && result.dataQuality ? 'Needs 7 qualifying days' : MISSING_LABELS[missing ?? 'none'], language)
         : model.id === 'lettuce_downy_mildew' ? t(value === 1 ? 'Met' : 'Not met', language) : `${wholeNumber(value, language)}${suffix}`,
     })) };
 }
 
 export function powderyMildewTimelineRow(days: PowderyMildewDay[], language: UserLanguage): TimelineRow {
   return { id: 'powdery_mildew', name: t('Powdery mildew index', language),
-    hint: days.some(day => day.value === null) ? t(POWDERY_MILDEW_HINT, language) : undefined, cells: days.map(({ date, value, level }) => ({
+    hint: days.some(day => day.value === null && !day.outsideWindow) ? t(POWDERY_MILDEW_HINT, language) : undefined, cells: days.map(({ date, value, level, outsideWindow }) => ({
     date, state: value === null ? 'missing' : level ?? 'unrated', label: level ? t(LEVEL_LABELS[level], language) : undefined,
-    text: value === null ? t('Needs 10 days of history', language) : wholeNumber(value, language),
+    text: value === null ? t(outsideWindow ? 'Forecast only' : 'Index unavailable', language) : wholeNumber(value, language),
   })) };
 }
 
 /** One row per disease and one column per local day, so risk can be compared across diseases. */
-export function DiseaseRiskTimeline({ rows, dates, language, onConfigure }: {
-  rows: TimelineRow[]; dates: string[]; language: UserLanguage; onConfigure?: () => void;
+export function DiseaseRiskTimeline({ rows, dates, language, onConfigure, today, observedDate }: {
+  rows: TimelineRow[]; dates: string[]; language: UserLanguage; onConfigure?: () => void; today: string; observedDate?: string;
 }) {
   const day = useMemo(() => createDayFormatter(language), [language]);
   return <section className="disease-timeline station-form-card">
     <h4>{t('Risk timeline', language)}</h4>
     <div className="product-table-scroll" tabIndex={0} role="region" aria-label={t('Risk timeline', language)}>
       <table>
-        <thead><tr><th scope="col">{t('Disease', language)}</th>{dates.map((date, index) =>
-          <th scope="col" key={date}>{index === 0 ? t('Today', language) : day(date)}</th>)}</tr></thead>
+        <thead><tr><th scope="col">{t('Disease', language)}</th>{dates.map(date =>
+          <th scope="col" key={date}>{date === observedDate
+            ? <>{t('Observed', language)}<br />{day(date)}</> : date === today ? t('Today', language) : day(date)}</th>)}</tr></thead>
         <tbody>{rows.map(row => <tr key={row.id}>
           <th scope="row">{row.name}</th>
           {row.cells.map(cell => <td key={cell.date}>{cell.needsSetup && onConfigure

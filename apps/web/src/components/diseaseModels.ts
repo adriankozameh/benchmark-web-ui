@@ -51,12 +51,19 @@ export const DISEASE_NOTICES: Record<string, string> = {
   NO_FORECAST_DATA: 'Forecast weather is unavailable.',
   NO_MODELS_ENABLED: 'No disease models are selected for this station.',
   INCOMPLETE_INPUT_OR_BASELINE: 'Some results are incomplete because weather or baseline information is missing.',
+  WEATHER_GAPS_ESTIMATED: 'Missing weather hours were estimated from nearby readings within the same local day. Results include these estimates.',
   SUNRISE_ESTIMATED_FROM_DAY_LENGTH: 'Sunrise is estimated from day length because solar data is unavailable.',
   SET_SEASON_START_OR_RECORDED_SPRAY_FOR_CUMULATIVE_POINTS: 'Set a season start or recorded spray date to calculate citrus cumulative points.',
 };
 
 export function finiteDiseaseValue(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+export function diseaseStatusLabel(result: DiseaseModelResult): string {
+  if (result.status === 'READY') return (result.dataQuality?.estimatedHours ?? 0) > 0 ? 'Data ready · estimated' : 'Data ready';
+  return { PARTIAL: 'Incomplete data', NO_DATA: 'No usable result', NEEDS_CONFIGURATION: 'Setup required' }[result.status]
+    ?? 'Result unavailable';
 }
 
 export function primaryDiseaseMetric(result: DiseaseModelResult): string {

@@ -59,6 +59,15 @@ export type DiseaseModelResult = {
   series: DiseaseSample[];
   events: DiseaseEvent[];
   notices: string[];
+  /** Original model-specific coverage; estimates never increase usableHours. */
+  dataQuality?: {
+    minimumDailyCoveragePercent: number;
+    gapFillMethod: string;
+    expectedHours: number;
+    usableHours: number;
+    estimatedHours: number;
+    days: Array<{ localDate: string; expectedHours: number; usableHours: number; estimatedHours: number; accepted: boolean }>;
+  } | null;
 };
 
 export type StationDiseaseResponse = {
@@ -67,6 +76,10 @@ export type StationDiseaseResponse = {
   locationRevision: string | null;
   timeZone: string;
   generatedAt: string;
+  /** Exclusive end of the completed UTC observation batch; newer hours are forecasts. */
+  observationCutoff?: string;
+  /** Last complete station-local calendar day before observationCutoff. */
+  evaluationDate?: string;
   from: string;
   to: string;
   expiresAt: string;

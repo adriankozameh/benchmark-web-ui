@@ -56,7 +56,7 @@ export function DiseaseModelSettings({ settings, catalog, loading, error, canMan
           <label className="field"><span>{t('Disease season start', language)}</span>
             <input type="date" value={draft.seasonStart} min={limits.min} max={limits.maxSeason}
               onChange={event => edit({ seasonStart: event.target.value })} />
-            <small>{t('Optional. Uses the station’s local calendar.', language)}</small></label>
+            <small>{t('Uses the station’s local calendar. Citrus cumulative points require this date or a recorded spray date; other models can run without it.', language)}</small></label>
           <label className="field"><span>{t('Leaf wetness humidity threshold (%)', language)}</span>
             <input type="number" min="0.000001" max="100" step="any" value={draft.humidity}
               onChange={event => edit({ humidity: event.target.value })} /></label>

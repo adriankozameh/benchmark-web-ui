@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildDiseaseSettings, CITRUS_MODEL, diseaseDate, diseaseDateLimits, diseaseDraft, diseaseMetrics,
-  diseasePlotPoints, diseaseQueryKey, diseaseSampleValue, diseaseThreshold, DISEASE_METRICS,
+  diseasePlotPoints, diseaseQueryKey, diseaseSampleValue, diseaseStatusLabel, diseaseThreshold, DISEASE_METRICS,
   DISEASE_NAMES, DISEASE_NOTICES, normalizeSelection, primaryDiseaseMetric, visibleDiseaseEvents } from '../src/components/diseaseModels.ts';
 import { zonedMidnight } from '../src/components/forecastDaily.ts';
 import { errorMessage, t } from '../src/language.ts';
@@ -32,6 +32,21 @@ test('missing or incomplete samples never become zero-risk readings', () => {
   assert.equal(diseaseSampleValue(sample('2026-12-28', { infection: 0 }, false, 'INCOMPLETE_WEATHER'), 'infection'), null);
   assert.equal(diseaseSampleValue(sample('2026-12-28', { infection: 0 }), 'infection'), 0);
   assert.equal(diseaseSampleValue(sample('2026-12-28', { infection: NaN }), 'infection'), null);
+});
+
+test('estimated results remain usable and retain their quality label without concealing incomplete results', () => {
+  const model = result();
+  assert.equal(diseaseStatusLabel(model), 'Data ready');
+  model.dataQuality = { minimumDailyCoveragePercent: 80, estimatedHours: 4 };
+  assert.equal(diseaseStatusLabel(model), 'Data ready · estimated');
+  model.series = [sample('2026-12-28T08:00:00Z', { accumulated: 12 })];
+  assert.equal(diseaseSampleValue(model.series[0], 'accumulated'), 12);
+  assert.equal(diseasePlotPoints(model, DISEASE_METRICS[model.model.id][0], 'METRIC', 'O', 'F', 0, Infinity).length, 1);
+  model.status = 'PARTIAL';
+  assert.equal(diseaseStatusLabel(model), 'Incomplete data');
+  model.status = 'NEEDS_CONFIGURATION';
+  assert.equal(diseaseStatusLabel(model), 'Setup required');
+  assert.notEqual(t('Data ready · estimated', 'es'), 'Data ready · estimated');
 });
 
 test('thresholds prefer the evaluated station settings over catalog defaults', () => {

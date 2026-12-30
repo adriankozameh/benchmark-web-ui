@@ -4,13 +4,13 @@ import { BenchmarkApi, BenchmarkApiError } from '@benchmark/api';
 import type { DisplayUnits, ForecastProductsResponse, UserLanguage, WeatherStation } from '@benchmark/domain';
 import { errorMessage, locale, t } from '../language';
 import { createChartTimeFormatter } from '../chartTime';
-import { addDays, localDate, zonedMidnight } from './forecastDaily';
+import { localDate } from './forecastDaily';
 import { DiseaseCard } from './DiseaseCard';
 import { DiseaseModelPicker } from './DiseaseModelPicker';
 import { DiseaseModelSettings } from './DiseaseModelSettings';
-import { DiseaseRiskTimeline, diseaseTimelineRow, powderyMildewTimelineRow } from './DiseaseRiskTimeline';
+import { DiseaseRiskTimeline, createDayFormatter, diseaseTimelineRow, powderyMildewTimelineRow } from './DiseaseRiskTimeline';
 import { DISEASE_NAMES, DISEASE_NOTICES, isModelSelected } from './diseaseModels';
-import { assessRisk, compareRisk, forecastDates } from './diseaseRisk';
+import { assessObservedDay, assessRisk, compareRisk, diseaseHistoryStart, timelineDates } from './diseaseRisk';
 import { PowderyMildewCard } from './PowderyMildewCard';
 import { isPowderyMildewShown, loadPowderyMildewChoice, powderyMildewDates, powderyMildewDays, savePowderyMildewChoice } from './powderyMildew';
 import { useStationDiseases } from './useStationDiseases';
@@ -42,6 +42,7 @@ export function StationDiseasePanel({ api, organizationId, station, days, refres
   const response = diseases.results?.response ?? null;
   const zone = response?.timeZone || station.timeZone || 'UTC';
   const time = useMemo(() => createChartTimeFormatter(zone, language), [zone, language]);
+  const day = useMemo(() => createDayFormatter(language), [language]);
   const count = useMemo(() => new Intl.NumberFormat(locale(language)), [language]);
   const ranked = useMemo(() => response ? response.results.map(result => ({ result, risk: assessRisk(result, response) }))
     .sort((a, b) => compareRisk(a.risk, b.risk)) : [], [response]);
@@ -53,11 +54,14 @@ export function StationDiseasePanel({ api, organizationId, station, days, refres
   // Wait for the saved selection so a hidden card does not flash while loading.
   const showPowdery = (diseases.configuration !== null || !diseases.configurationLoading)
     && isPowderyMildewShown(powderyChoice, selection);
-  const dates = useMemo(() => response && rows.length > 0 ? forecastDates(response)
+  const dates = useMemo(() => response && rows.length > 0 ? timelineDates(response)
     : forecast.data ? powderyMildewDates(forecast.data) : [], [response, rows.length > 0, forecast.data]);
+  const observedDate = response?.evaluationDate && dates[0] === response.evaluationDate ? response.evaluationDate : undefined;
+  const today = localDate(Date.parse(response?.generatedAt ?? forecast.data?.forecast.from ?? new Date().toISOString()), zone);
   const powderyDays = useMemo(() => forecast.data ? powderyMildewDays(forecast.data, dates) : [], [forecast.data, dates]);
+  const powderyCardDays = powderyDays.filter(item => item.date !== observedDate);
   // High risk ranks with the other forecast risks by date; anything lower goes last.
-  const highDate = powderyDays.find(item => item.level === 'high')?.date;
+  const highDate = powderyCardDays.find(item => item.level === 'high')?.date;
   const lessUrgent = highDate ? rows.findIndex(({ risk }) => risk.level !== 'current'
     && !(risk.level === 'forecast' && risk.nextDate! <= highDate)) : -1;
   const powderyPosition = lessUrgent < 0 ? rows.length : lessUrgent;
@@ -70,19 +74,20 @@ export function StationDiseasePanel({ api, organizationId, station, days, refres
     if (modelIds !== selection && !await diseases.selectModels(modelIds)) choosePowdery(showPowdery);
   };
   // The displayed results may still belong to the previous window while a new one loads.
-  const viewStart = response ? zonedMidnight(addDays(localDate(Date.parse(response.generatedAt), zone), -diseases.results!.historyDays), zone) : 0;
+  const viewStart = response ? diseaseHistoryStart(response, diseases.results!.historyDays) : 0;
   const viewEnd = response ? Date.parse(response.to) : 0;
   const openSettings = () => {
     setSettingsOpen(true);
     requestAnimationFrame(() => settingsContainer.current?.scrollIntoView({ block: 'nearest' }));
   };
 
-  const timeline = rows.map(({ result, risk }) => diseaseTimelineRow(result, risk, language));
+  const timeline = rows.map(({ result, risk }) => diseaseTimelineRow(result, risk, language,
+    observedDate ? assessObservedDay(result, observedDate, zone) : undefined));
   const cards = response ? rows.map(({ result, risk }) => <DiseaseCard key={result.model.id} result={result} risk={risk} response={response}
     canManage={canManage} onConfigure={openSettings} units={units} language={language} from={viewStart} to={viewEnd} />) : [];
   if (showPowdery) {
     if (powderyDays.length > 0) timeline.splice(powderyPosition, 0, powderyMildewTimelineRow(powderyDays, language));
-    cards.splice(powderyPosition, 0, <PowderyMildewCard key="powdery_mildew" {...forecast} days={powderyDays} units={units} language={language} />);
+    cards.splice(powderyPosition, 0, <PowderyMildewCard key="powdery_mildew" {...forecast} days={powderyCardDays} units={units} language={language} />);
   }
 
   return <section className="station-diseases" aria-labelledby={`disease-heading-${station.id}`}>
@@ -112,13 +117,21 @@ export function StationDiseasePanel({ api, organizationId, station, days, refres
         <button className="secondary-button" type="button" disabled={loading} onClick={diseases.refresh}>{t('Retry', language)}</button></div>}
       {loading && !response && <p role="status">{t('Loading disease model results…', language)}</p>}
       {response && <>
-        <div className="disease-coverage"><span>{t('Weather hours used', language)}: <strong>{count.format(response.weather.usableHours)} / {count.format(response.weather.expectedHours)}</strong></span>
+        <div className="disease-coverage"><span>{t(response.results.some(result => result.dataQuality) ? 'Weather hours available' : 'Weather hours used', language)}: <strong>{count.format(response.weather.usableHours)} / {count.format(response.weather.expectedHours)}</strong></span>
           <span role="status">{loading ? t('Updating results…', language) : <>{t('Updated', language)}: {time.dateTime(response.generatedAt)}</>}</span></div>
+        {response.results.some(result => result.dataQuality) && <p className="product-note">
+          {t('Models require at least 80% of usable weather hours per local day. Eligible gaps are estimated; original coverage is shown above.', language)}
+        </p>}
+        {(response.evaluationDate || response.observationCutoff) && <p className="product-note">
+          {response.evaluationDate && <>{t('Observation reference day', language)}: <strong>{day(response.evaluationDate)}</strong>. </>}
+          {response.observationCutoff && <>{t('Forecast weather starts at', language)}: {time.dateTime(response.observationCutoff)}. </>}
+          {t('Dates and times use the station time zone.', language)}
+        </p>}
         <div className="disease-notices" role="note">{response.notices.filter(code => code !== 'NO_MODELS_ENABLED').map(code =>
           <p key={code}>{t(DISEASE_NOTICES[code] ?? 'Additional model information needs attention.', language)}</p>)}</div>
       </>}
     </>}
-    {timeline.length > 0 && <DiseaseRiskTimeline rows={timeline} dates={dates} language={language}
+    {timeline.length > 0 && <DiseaseRiskTimeline rows={timeline} dates={dates} language={language} today={today} observedDate={observedDate}
       onConfigure={canManage ? openSettings : undefined} />}
     {(!noModels || showPowdery) && <div className="disease-model-grid" aria-busy={loading}>
       {cards}

@@ -3,7 +3,7 @@ import type { DisplayUnits, ForecastProductsResponse, UserLanguage } from '@benc
 import { locale, t } from '../language';
 import { MetricChart, type ChartPoint } from './ForecastDashboard';
 import { createDayFormatter } from './DiseaseRiskTimeline';
-import { POWDERY_MILDEW, POWDERY_MILDEW_HINT, POWDERY_MILDEW_HIGH, powderyMildewLevel, powderyMildewPeak, type PowderyMildewDay } from './powderyMildew';
+import { POWDERY_MILDEW, POWDERY_MILDEW_HINT, POWDERY_MILDEW_HIGH, powderyMildewLevel, powderyMildewPeak, powderyMildewValue, type PowderyMildewDay } from './powderyMildew';
 
 const DAY_GAP_MS = 26 * 3_600_000, PROVIDER = 'UNIFIER';
 const RISK_LABELS = { high: 'High risk forecast', moderate: 'Moderate risk forecast', low: 'Low risk forecast',
@@ -16,8 +16,11 @@ export function PowderyMildewCard({ data, days, loading, error, units, language 
 }) {
   const zone = data?.forecast.timeZone || 'UTC';
   const number = useMemo(() => new Intl.NumberFormat(locale(language), { maximumFractionDigits: 2 }), [language]);
-  const points = useMemo<ChartPoint[]>(() => (data?.products.daily ?? []).map(({ localDate, utcDateTime, values }) =>
-    ({ utcDateTime, values, localDateTime: localDate, provider: PROVIDER, hoursFrom0Time: null, time: Date.parse(utcDateTime) })), [data]);
+  const points = useMemo<ChartPoint[]>(() => (data?.products.daily ?? []).map(({ localDate, utcDateTime, values }) => {
+    const value = powderyMildewValue(values);
+    return { utcDateTime, values: value === null ? values : { ...values, [POWDERY_MILDEW]: value },
+      localDateTime: localDate, provider: PROVIDER, hoursFrom0Time: null, time: Date.parse(utcDateTime) };
+  }), [data]);
   const peak = powderyMildewPeak(days);
   const day = useMemo(() => createDayFormatter(language), [language]);
   const dayLabel = (date: string) => date === days[0]?.date ? t('Today', language) : day(date);
