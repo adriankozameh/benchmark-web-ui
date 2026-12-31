@@ -9,6 +9,9 @@ on that page; station settings select an existing account and its vendor station
 
 # Benchmark UI
 
+Station disease-model cards, charts and configuration in FarmCast:
+[FARMCAST-DISEASE-UI.md](FARMCAST-DISEASE-UI.md).
+
 Forecast model rankings, preferred-line highlighting and optional accuracy details:
 [Gladiator Ring frontend](GLADIATOR-RING-FRONTEND.md).
 

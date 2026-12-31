@@ -11,6 +11,10 @@ import { SuccessCheck } from './motion/SuccessCheck';
 import { RollingNumber } from './motion/RollingNumber';
 import { StationPicker, useSiteStations, type SiteFilterProps } from './StationPicker';
 import { StationMap } from './StationMap';
+import { StationDiseasePanel } from './StationDiseasePanel';
+import { FarmcastTabs, farmcastPanelProps, type FarmcastTab } from './FarmcastTabs';
+import { POWDERY_MILDEW } from './powderyMildew';
+import { confirmDiscard, useUnsavedChanges } from '../unsavedChanges';
 
 export type ProductKind = 'burncast' | 'farmcast' | 'safecast';
 const METRICS: Record<ProductKind, Array<[string, string, boolean?]>> = {
@@ -18,10 +22,12 @@ const METRICS: Record<ProductKind, Array<[string, string, boolean?]>> = {
     ['TRANSPORT_WIND_SPEED', 'Transport wind speed'], ['VENTILATION_RATE', 'Ventilation rate'],
     ['ATMOSPHERIC_DISPERSION_INDEX', 'Atmospheric dispersion index'], ['UV_INDEX', 'UV index'], ['KBDI', 'KBDI', true]],
   farmcast: [['GROWING_DEGREE_DAYS', 'Growing degree days', true], ['CHILLING_HOURS', 'Chilling hours', true],
-    ['WATER_BALANCE', 'Water balance', true], ['EVAPOTRANSPIRATION', 'Evapotranspiration'], ['POWDERY_MILDEW', 'Powdery mildew index']],
+    ['WATER_BALANCE', 'Water balance', true], ['EVAPOTRANSPIRATION', 'Evapotranspiration'], [POWDERY_MILDEW, 'Powdery mildew index']],
   safecast: [['TEMPERATURE', 'Temperature'], ['RELATIVE_HUMIDITY', 'Relative humidity'],
     ['UV_INDEX', 'UV index'], ['HEAT_INDEX', 'Heat index'], ['WIND_CHILL', 'Wind chill']],
 };
+// Shown in the Diseases tab; it stays in METRICS so the sources table can label it.
+const GROWING_METRICS = METRICS.farmcast.filter(([metric]) => metric !== POWDERY_MILDEW);
 const TITLES = { burncast: 'Burncast', farmcast: 'Farmcast', safecast: 'Safecast' };
 export function ForecastProductsDashboard({ api, organizationId, stations, kind, units, language, onUnauthorized, focusStationId, onStationChange, canManage = false, sites, siteId, onSiteChange }: SiteFilterProps & {
   api: BenchmarkApi; organizationId: string; stations: WeatherStation[]; kind: ProductKind;
@@ -39,6 +45,7 @@ export function ForecastProductsDashboard({ api, organizationId, stations, kind,
   const fixedForecastPeriod = kind === 'burncast' || kind === 'safecast';
   const forecastDays = fixedForecastPeriod ? 15 : days;
   const [revision, setRevision] = useState(0);
+  const [farmcastTab, setFarmcastTab] = useState<FarmcastTab>('diseases');
   const [showSources, setShowSources] = useState(false);
   const [sources, setSources] = useState<ForecastProductSources | null>(null);
   const [sourcesError, setSourcesError] = useState<string | null>(null);
@@ -52,7 +59,7 @@ export function ForecastProductsDashboard({ api, organizationId, stations, kind,
   useEffect(() => {
     appliedSettings.current = null;
     setGddStart(''); setChillStart(''); setSaveError(null); setSaved(false); setSaving(false);
-  }, [organizationId, selected?.id]);
+  }, [organizationId, selected?.id, kind]);
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -114,6 +121,15 @@ export function ForecastProductsDashboard({ api, organizationId, stations, kind,
       else setSaveError(errorMessage(cause, lang.current));
     } finally { if (selection.current === target) setSaving(false); }
   };
+  useUnsavedChanges(kind === 'farmcast' && data !== null && canManage && appliedSettings.current === JSON.stringify(data.settings)
+    && (gddStart !== (data.settings?.gddStartDate ?? '') || chillStart !== (data.settings?.chillingStartDate ?? '')));
+  const changeStation = (id: string) => {
+    if (id !== selected?.id && confirmDiscard(language)) onStationChange(id);
+  };
+  const changeSite = (id: string) => {
+    const movesStation = id !== '' && selected?.siteId !== id && stations.some(station => station.siteId === id);
+    if (!movesStation || confirmDiscard(language)) onSiteChange(id);
+  };
   const format = (metric: string, value: number | undefined) => value === undefined ? '—'
     : new Intl.NumberFormat(locale(language), { maximumFractionDigits: 2 }).format(displayMetricValue(metric, value, units));
   const local = (time: string) => new Intl.DateTimeFormat(locale(language), {
@@ -130,15 +146,20 @@ export function ForecastProductsDashboard({ api, organizationId, stations, kind,
       <button className="secondary-button" type="button" disabled={loading || !selected} onClick={() => setRevision(v => v + 1)}>{t('Refresh', language)}</button>
     </div>
     {selected && <StationMap stations={siteStations.visibleStations} selectedStationId={selected.id}
-      onSelect={onStationChange} language={language} />}
+      onSelect={changeStation} language={language} />}
     <div className="product-controls">
       <StationPicker {...siteStations} sites={sites} stations={stations} stationId={selected?.id ?? ''}
-        language={language} onSiteChange={onSiteChange} onStationChange={onStationChange} />
+        language={language} onSiteChange={changeSite} onStationChange={changeStation} />
       {fixedForecastPeriod ? <div className="field"><span>{t('Forecast period', language)}</span><strong className="field-value">15 {t('days', language)}</strong></div> :
         <label className="field"><span>{t('Forecast period', language)}</span><select value={days} onChange={e => setDays(Number(e.target.value))}>
           {[3, 7, 15].map(value => <option key={value} value={value}>{value} {t('days', language)}</option>)}</select></label>}
     </div>
     {!selected && <p>{t('Create a station to view forecasts.', language)}</p>}
+    {kind === 'farmcast' && selected && <FarmcastTabs tab={farmcastTab} onChange={setFarmcastTab} language={language} />}
+    {kind === 'farmcast' && selected && <div {...farmcastPanelProps('diseases', farmcastTab)}><StationDiseasePanel key={`diseases:${organizationId}/${selected.id}`}
+      api={api} organizationId={organizationId} station={selected} days={forecastDays} refreshKey={revision}
+      canManage={canManage} units={units} language={language} onUnauthorized={onUnauthorized} forecast={{ data, loading, error }} /></div>}
+    <div className="forecast-products-body" {...(kind === 'farmcast' && selected ? farmcastPanelProps('growing', farmcastTab) : {})}>
     {loading && <p role="status">{t('Loading forecasts…', language)}</p>}
     {error && <div className="alert error" role="alert">{error}</div>}
     {data && <>
@@ -180,7 +201,7 @@ export function ForecastProductsDashboard({ api, organizationId, stations, kind,
         })}</div><p className="product-note">{t('Totals cover the selected forecast period, not the historical season. Incomplete periods show a dash.', language)}</p>
       </section>}
       {kind === 'burncast' ? <BurncastDashboard data={data} units={units} language={language} /> : kind === 'safecast' ? <SafecastDashboard data={data} units={units} language={language} /> : <>
-      <div className="forecast-chart-grid">{METRICS[kind].map(([metric, title, daily]) => {
+      <div className="forecast-chart-grid">{GROWING_METRICS.map(([metric, title, daily]) => {
         const points = toPoints(!!daily);
         return points.some(p => p.values[metric] !== undefined)
           ? <MetricChart key={metric} metric={metric} title={t(title, language)} points={points} providers={['UNIFIER']}
@@ -191,8 +212,8 @@ export function ForecastProductsDashboard({ api, organizationId, stations, kind,
       <section className="station-form-card product-daily"><h3>{t('Daily forecast summary', language)}</h3>
         <p className="product-note">{t('Daily values require every hour of the local day. Missing or partial days show a dash.', language)}</p>
         <div className="product-table-scroll" tabIndex={0} role="region" aria-label={t('Daily forecast summary', language)}><table>
-          <thead><tr><th>{t('Local day', language)}</th>{METRICS[kind].map(([metric, title]) => <th key={metric}>{t(title, language)} {metricUnit(metric, units)}</th>)}</tr></thead>
-          <tbody>{data.products.daily.map(day => <tr key={day.localDate}><th>{day.localDate}</th>{METRICS[kind].map(([metric, , daily]) => <td key={metric}>
+          <thead><tr><th>{t('Local day', language)}</th>{GROWING_METRICS.map(([metric, title]) => <th key={metric}>{t(title, language)} {metricUnit(metric, units)}</th>)}</tr></thead>
+          <tbody>{data.products.daily.map(day => <tr key={day.localDate}><th>{day.localDate}</th>{GROWING_METRICS.map(([metric, , daily]) => <td key={metric}>
             {daily ? format(metric, day.values[metric]) : `${format(metric, day.values[metric + '_MIN'])} / ${format(metric, day.values[metric + '_MAX'])}`}
           </td>)}</tr>)}</tbody>
         </table></div><p className="product-note">{t('Hourly metrics show daily minimum / maximum.', language)}</p>
@@ -208,5 +229,6 @@ export function ForecastProductsDashboard({ api, organizationId, stations, kind,
         </table></div><p className="product-note">{t('Derived metrics use the unified inputs for the same time or local day.', language)}</p>
       </details>
     </>}
+    </div>
   </section>;
 }

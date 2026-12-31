@@ -393,7 +393,7 @@ const RIGHT = 14;
 const TOP = 16;
 const BOTTOM = 47;
 
-export function MetricChart({ metric, points, secondaryPoints, providers, colors, timeZone, windowStart, windowEnd, units, language, chartKind = 'forecast', title, maxGapMs, highlightedProvider, annotation, summary, barCadenceMs = HOUR_MS }: {
+export function MetricChart({ metric, points, secondaryPoints, providers, colors, timeZone, windowStart, windowEnd, units, language, chartKind = 'forecast', title, maxGapMs, highlightedProvider, annotation, summary, reference, seriesBridge, barCadenceMs = HOUR_MS }: {
   metric: string;
   points: ChartPoint[];
   secondaryPoints?: ChartPoint[];
@@ -405,6 +405,9 @@ export function MetricChart({ metric, points, secondaryPoints, providers, colors
   highlightedProvider?: string;
   annotation?: ReactNode;
   summary?: ReactNode;
+  reference?: { value: number; label: string };
+  /** Decorative connection only; it is not a series or a source of hover values. */
+  seriesBridge?: { from: string; to: string; color: string };
   barCadenceMs?: number;
   providers: string[];
   colors: Record<string, string>;
@@ -426,10 +429,15 @@ export function MetricChart({ metric, points, secondaryPoints, providers, colors
     ];
   }), [points, secondaryPoints, providers, metric, bars]);
   const seriesKey = useMemo(() => drawKey(series.flatMap((item) => item.points.map((point) => point.values[metric]))), [series, metric]);
+  const bridgeStart = seriesBridge && !bars
+    ? series.find(item => item.provider === seriesBridge.from && item.bound === 'max')?.points.at(-1) : undefined;
+  const bridgeEnd = seriesBridge && !bars
+    ? series.find(item => item.provider === seriesBridge.to && item.bound === 'max')?.points[0] : undefined;
   const all = series.flatMap((item) => item.points);
   const hasPartial = all.some((point) => point.coverage?.[metric]);
   const times = [...new Set(all.map((point) => point.time))].sort((a, b) => a - b);
   const values = all.map((point) => point.values[metric]);
+  if (reference && Number.isFinite(reference.value)) values.push(reference.value);
   const minTime = windowStart;
   const maxTime = windowEnd;
   const barSlots = bars ? forecastBarSlots(times, providers, minTime, maxTime, LEFT, WIDTH - RIGHT, barCadenceMs) : null;
@@ -459,7 +467,7 @@ export function MetricChart({ metric, points, secondaryPoints, providers, colors
   }
 
   return (
-    <section className="forecast-chart-card" onPointerLeave={() => setHoverTime(null)} aria-label={`${metricLabel(metric, language)} ${t(chartKind === 'forecast' ? 'forecast chart' : 'observation chart', language)}${metricUnit(metric, units) ? ` ${t('in', language)} ${metricUnit(metric, units)}` : ''}`}>
+    <section className="forecast-chart-card" onPointerLeave={() => setHoverTime(null)} aria-label={`${title ?? metricLabel(metric, language)} ${t(chartKind === 'forecast' ? 'forecast chart' : 'observation chart', language)}${metricUnit(metric, units) ? ` ${t('in', language)} ${metricUnit(metric, units)}` : ''}`}>
       <div className="forecast-chart-heading"><h3 title={chartTitle}>{chartTitle}</h3>
         <div className="forecast-chart-actions"><span className="forecast-chart-zone" title={timeZone}>{timeFormatter.zone(windowStart)}</span>
           <ChartInfo title={chartTitle} language={language}>
@@ -487,7 +495,7 @@ export function MetricChart({ metric, points, secondaryPoints, providers, colors
         </div>
       </div>
           <svg className="forecast-plot" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img"
-            aria-label={`${metricLabel(metric, language)} ${t('by provider', language)}, ${timeFormatter.dateTime(minTime)} ${t('to', language)} ${timeFormatter.dateTime(maxTime)}${directionMetric ? `; ${t('arrows point toward the wind source', language)}` : ''}`}
+            aria-label={`${title ?? metricLabel(metric, language)} ${t('by provider', language)}, ${timeFormatter.dateTime(minTime)} ${t('to', language)} ${timeFormatter.dateTime(maxTime)}${directionMetric ? `; ${t('arrows point toward the wind source', language)}` : ''}`}
             onPointerMove={move}>
             {[0, 0.5, 1].map((fraction) => {
               const rowY = TOP + fraction * (HEIGHT - TOP - BOTTOM);
@@ -506,9 +514,18 @@ export function MetricChart({ metric, points, secondaryPoints, providers, colors
                 <tspan x={tickX} dy={15}>{timeFormatter.time(timestamp)}</tspan>
               </text>;
             })}
+            {reference && Number.isFinite(reference.value) && <g pointerEvents="none">
+              <line x1={LEFT} x2={WIDTH - RIGHT} y1={y(reference.value)} y2={y(reference.value)} stroke="#a66a0b" strokeDasharray="5 4" />
+              <text x={WIDTH - RIGHT - 4} y={Math.max(TOP + 10, y(reference.value) - 6)} textAnchor="end" fill="#80570d" fontSize="10">{reference.label} · {formatValue(reference.value, language)}</text>
+            </g>}
             {activeTime !== null && <line x1={x(activeTime)} x2={x(activeTime)} y1={TOP} y2={HEIGHT - BOTTOM}
               stroke="#9aa9b8" strokeDasharray="4 4" pointerEvents="none" />}
             <g className="chart-draw" key={seriesKey}>
+            {seriesBridge && bridgeStart && bridgeEnd && bridgeStart.time < bridgeEnd.time &&
+              <line x1={x(bridgeStart.time)} y1={y(bridgeStart.values[metric])}
+                x2={x(bridgeEnd.time)} y2={y(bridgeEnd.values[metric])}
+                stroke={seriesBridge.color} strokeWidth="2" strokeDasharray="6 4"
+                vectorEffect="non-scaling-stroke" pointerEvents="none" aria-hidden="true" />}
             {[...series].sort((a, b) => Number(a.provider === highlightedProvider) - Number(b.provider === highlightedProvider)).map(({ provider, bound, points: providerPoints }) => {
               const emphasized = provider === highlightedProvider;
               if (bars) return <g key={`${provider}-${bound}`} data-provider={provider}
